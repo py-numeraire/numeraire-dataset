@@ -6,9 +6,9 @@ the body is monthly levels with ``sasdate`` (the reference period) as ``M/1/YYYY
 
 This builder stacks vintages into one wide table ``[ref_date, vintage, <series...>]`` — the
 **vintage axis becomes a column** (Croushore-Stark's term; the same word as numeraire's
-``data_vintage``) so revisions are first-class. Naming: ``ref_date`` = the reference period (FRED-MD's
-``sasdate``, anchored to month-end); ``vintage`` = the snapshot identity (the file month, as a
-month-end date).
+``data_vintage``) so revisions are first-class. Naming: ``ref_date`` = the reference period
+(FRED-MD's ``sasdate``, anchored to month-end); ``vintage`` = the snapshot identity (the file
+month, as a month-end date).
 
 Two rules that keep downstream point-in-time use correct:
 
@@ -121,7 +121,7 @@ def build_table(
     transform: bool = True,
     series: list[str] | None = None,
 ) -> pd.DataFrame:
-    """Stack FRED-MD vintage files into one wide point-in-time table ``[ref_date, vintage, series]``.
+    """Stack FRED-MD vintage files into a wide point-in-time table ``[ref_date, vintage, series]``.
 
     Each file's name stem must be its ``YYYY-MM`` vintage label. ``transform`` applies each series'
     tcode **per vintage** (causal, PIT-safe); ``transform=False`` keeps raw levels. ``series``
