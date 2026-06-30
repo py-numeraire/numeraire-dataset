@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "numeraire-dataset"
+dynamic = ["version"]
+description = "Open data builders for numeraire: fetch + clean public and WRDS-sourced data into tidy, point-in-time tables."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+authors = [{ name = "Yuheng Wu", email = "wuyuheng20074@live.com" }]
+keywords = ["asset-pricing", "macro", "real-time-data", "fred-md", "point-in-time", "vintage"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: BSD License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering",
+]
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.0",
+  "pyarrow>=15",
+]
+
+[project.optional-dependencies]
+# WRDS-sourced builders (factor panels) bring their own heavy deps; public builders need none.
+wrds = ["wrds>=3.2"]
+dev = [
+  "pytest>=8.0", "pytest-cov>=5.0",
+  "ruff>=0.6", "basedpyright>=1.18", "pandas-stubs>=2.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/py-numeraire/numeraire-dataset"
+Repository = "https://github.com/py-numeraire/numeraire-dataset"
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/numeraire_dataset"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "PD", "RUF"]
+
+[tool.basedpyright]
+# Standard (not strict): this is a data-prep tool, not numeraire's core spine.
+typeCheckingMode = "standard"
+include = ["src/numeraire_dataset"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
