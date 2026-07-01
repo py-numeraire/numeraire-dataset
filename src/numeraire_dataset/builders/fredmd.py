@@ -28,6 +28,10 @@ Downloads go through ``curl`` (the CDN's Akamai TLS fingerprinting rejects Pytho
 
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
+import hashlib
+import json
 import re
 import subprocess
 import tempfile
@@ -38,6 +42,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from numeraire_dataset.paths import data_home
 
 # Recent single vintages: new site (``-md.csv``, 2025-04+) with the legacy S3 path as a fallback.
 _FREDMD_NEW = (
@@ -293,3 +299,94 @@ def load_representative_sample() -> pd.DataFrame:
     path = files("numeraire_dataset").joinpath("_samples/fredmd_representative.csv.gz")
     with path.open("rb") as f:
         return pd.read_csv(f, compression="gzip", parse_dates=[REF_COL, VINTAGE_COL])
+
+
+def _cache_path(series: list[str], *, transform: bool, cache_dir: str | Path | None) -> Path:
+    """Deterministic cache file for this request (keyed by series set + transform)."""
+    key = hashlib.sha1((",".join(series) + f"|t={transform}").encode()).hexdigest()[:10]
+    name = f"fredmd_{len(series)}s_{'tx' if transform else 'lvl'}_{key}.parquet"
+    return data_home(cache_dir) / "fredmd" / name
+
+
+def _recent_vintages(start: tuple[int, int] = (2025, 1)) -> list[str]:
+    """``YYYY-MM`` labels from ``start`` to the current month (post-archive, downloaded singly)."""
+    today = dt.date.today()
+    y, m = start
+    out: list[str] = []
+    while (y, m) <= (today.year, today.month):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def _fetch_all_sources(dest: Path) -> list[Path]:
+    """Download the two history archives + each published post-2024 vintage into ``dest``."""
+    got: list[Path] = [download_archive(k, dest) for k in HIST_ARCHIVES]
+    for ym in _recent_vintages():
+        # A not-yet-published (or unavailable) month is skipped, not fatal.
+        with contextlib.suppress(OSError):
+            got += download([ym], dest)
+    return got
+
+
+def build(
+    *,
+    series: Sequence[str] | None = None,
+    transform: bool = False,
+    sources: Sequence[str | Path] | None = None,
+    cache_dir: str | Path | None = None,
+) -> Path:
+    """Download the full FRED-MD history, assemble the point-in-time table, and cache it as parquet.
+
+    No arguments needed: ``build()`` fetches the archives + recent vintages itself. ``series``
+    defaults to :data:`REPRESENTATIVE_SERIES` (``None``); pass a list for others. ``sources`` (zip /
+    dir / CSV paths) skips downloading — for offline/local builds. Returns the cache path; also
+    writes a ``.meta.json`` provenance sidecar.
+    """
+    resolved = list(REPRESENTATIVE_SERIES) if series is None else list(series)
+    dest = _cache_path(resolved, transform=transform, cache_dir=cache_dir)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if sources is None:
+        with tempfile.TemporaryDirectory() as td:
+            got = _fetch_all_sources(Path(td))
+            if not got:
+                raise OSError(
+                    "could not download any FRED-MD source; check network or pass sources="
+                )
+            table = build_fredmd(got, series=resolved, transform=transform)
+    else:
+        table = build_fredmd(sources, series=resolved, transform=transform)
+    table.to_parquet(dest, index=False)
+    meta = {
+        "dataset": "fredmd",
+        "series": resolved,
+        "transform": transform,
+        "n_vintages": int(table[VINTAGE_COL].nunique()),
+        "vintage_min": str(table[VINTAGE_COL].min().date()),
+        "vintage_max": str(table[VINTAGE_COL].max().date()),
+        "built_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "source": "FRED-MD (McCracken & Ng 2016), Federal Reserve Bank of St. Louis — public",
+    }
+    dest.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2))
+    return dest
+
+
+def load(
+    *,
+    series: Sequence[str] | None = None,
+    transform: bool = False,
+    sources: Sequence[str | Path] | None = None,
+    refresh: bool = False,
+    cache_dir: str | Path | None = None,
+) -> pd.DataFrame:
+    """Load the cached FRED-MD point-in-time table, **auto-building on first use** if absent.
+
+    One call: ``load()`` returns :data:`REPRESENTATIVE_SERIES` over the full history, downloading
+    and caching it the first time and reading the cache thereafter. ``refresh=True`` forces a
+    rebuild; ``series`` / ``cache_dir`` mirror :func:`build`.
+    """
+    resolved = list(REPRESENTATIVE_SERIES) if series is None else list(series)
+    dest = _cache_path(resolved, transform=transform, cache_dir=cache_dir)
+    if refresh or not dest.exists():
+        build(series=resolved, transform=transform, sources=sources, cache_dir=cache_dir)
+    return pd.read_parquet(dest)
