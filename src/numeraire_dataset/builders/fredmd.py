@@ -85,12 +85,19 @@ def _curl(url: str, dest: Path, timeout: int) -> None:
         raise OSError(f"curl failed for {url}: rc={r.returncode} {r.stderr.strip()[:200]}")
 
 
+def _is_fredmd_csv(path: Path) -> bool:
+    """True if the first line is a FRED-MD header (guards against 200-OK HTML/error pages)."""
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        return fh.readline().lstrip("﻿").strip().lower().startswith(_DATE_COL)
+
+
 def download(vintages: list[str], dest: str | Path, *, timeout: int = 120) -> list[Path]:
     """Download recent FRED-MD single vintages (``YYYY-MM``) into ``dest``; return local paths.
 
     Tries the new ``YYYY-MM-md.csv`` URL then the legacy S3 ``YYYY-MM.csv``. Only 2025-04+ vintages
-    are served individually; earlier ones live in the zip archives (see :func:`download_archive`).
-    Public data (cite McCracken & Ng 2016).
+    are served individually; earlier ones live in the zip archives (see :func:`download_archive`). A
+    200-OK response that isn't a FRED-MD CSV (e.g. an HTML placeholder for an unpublished month) is
+    treated as a failure. Public data (cite McCracken & Ng 2016).
     """
     out_dir = Path(dest).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -101,6 +108,8 @@ def download(vintages: list[str], dest: str | Path, *, timeout: int = 120) -> li
         for url in (f"{_FREDMD_NEW}/{v}-md.csv", f"{_FREDMD_S3}/{v}.csv"):
             try:
                 _curl(url, out, timeout)
+                if not _is_fredmd_csv(out):
+                    raise OSError(f"{url}: 200 OK but not a FRED-MD CSV")
                 break
             except OSError as e:
                 errors.append(str(e))
