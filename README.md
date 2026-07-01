@@ -1,8 +1,20 @@
 # numeraire-dataset
 
-Open, reproducible **data builders** for [`numeraire`](https://github.com/py-numeraire/numeraire).
-This package ships **code, not data**: it fetches public (and, with your own WRDS credentials,
-licensed) sources and cleans them into tidy, **point-in-time** tables that `numeraire` consumes.
+Open, reproducible **data loaders + builders** for
+[`numeraire`](https://github.com/py-numeraire/numeraire). This package ships **code, not data**: it
+fetches public (and, with your own WRDS credentials, licensed) sources and cleans them into tidy,
+**point-in-time** tables that `numeraire` consumes.
+
+## Two layers
+
+- **`sources`** — [**tidyfinance**](https://github.com/tidy-finance/py-tidyfinance) (MIT) is the
+  primary backend for standard sources (Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP).
+  Thin loaders return tidy frames (+ an optional point-in-time view helper) with `data_vintage`
+  provenance — no loader hand-rolling.
+- **`builders`** — self-built ETL for what tidyfinance does *not* cover: **vintage-aware FRED-MD**
+  (reference period × vintage × series, tcodes applied at build time) and, with your own
+  credentials, WRDS panels. (The FRED-MD vintage/tcode design is a candidate to upstream into
+  tidyfinance — once merged, its `sources` path could replace the local builder.)
 
 ## Why a separate project
 
@@ -33,9 +45,17 @@ raw vendor files  ──build (this package)──▶  tidy point-in-time table 
 | `famafrench` | Ken French Data Library | public (cite, carry copyright notice) | planned |
 | `wrds.*` | CRSP / Compustat factor panels (your WRDS account) | **not redistributable** — local only | planned |
 
-## Usage (target)
+## Usage
 
 ```python
+# Standard sources via tidyfinance (frames; + a view helper with the `numeraire` extra):
+from numeraire_dataset import load_ff_factors, load_gw_view
+
+ff = load_ff_factors()                       # date, mkt_excess, smb, hml, risk_free  (decimals)
+view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
+# → feed `view` straight into numeraire's walk_forward_forecast; `vintage` is the provenance stamp.
+
+# Vintage-aware FRED-MD (what tidyfinance lacks) via the local builder:
 from numeraire_dataset.builders import fredmd
 
 paths = fredmd.download(vintages=["2025-01", "2025-02", "2025-03"], dest="~/.numeraire_data")

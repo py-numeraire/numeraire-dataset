@@ -23,15 +23,27 @@ dependencies = [
   "pandas>=2.0",
   "pyarrow>=15",
   "platformdirs>=4.0",
+  # tidyfinance is the primary backend for standard sources (Fama-French, Goyal-Welch, FRED, JKP,
+  # q-factors, OSAP). The local builders cover what it lacks: vintage FRED-MD (until upstreamed) and
+  # licensed WRDS panels.
+  "tidyfinance>=0.3",
 ]
 
 [project.optional-dependencies]
 # WRDS-sourced builders (factor panels) bring their own heavy deps; public builders need none.
 wrds = ["wrds>=3.2"]
+# The tidyfinance loaders return tidy frames with no numeraire dependency; install this extra to also
+# get the point-in-time TimeSeriesView helper (numeraire is not on PyPI yet — see [tool.uv.sources]).
+numeraire = ["numeraire>=0.1"]
 dev = [
   "pytest>=8.0", "pytest-cov>=5.0",
   "ruff>=0.6", "basedpyright>=1.18", "pandas-stubs>=2.0",
+  "numeraire>=0.1",  # exercise the view helper in tests
 ]
+
+# numeraire is not on PyPI yet — resolve it from the sibling checkout for local dev.
+[tool.uv.sources]
+numeraire = { path = "../numeraire", editable = true }
 
 [project.urls]
 Homepage = "https://github.com/py-numeraire/numeraire-dataset"
@@ -57,3 +69,5 @@ include = ["src/numeraire_dataset"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not network'"
+markers = ["network: hits a live data source (deselected by default; run with -m network)"]
