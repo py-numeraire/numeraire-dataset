@@ -45,17 +45,12 @@ _FREDMD_NEW = (
 )
 _FREDMD_S3 = "https://files.stlouisfed.org/files/htdocs/fred-md/monthly"
 
-# Full-history zip archives (the Sitecore ``hash`` is a cache-buster; override if the site rotates).
+# Full-history zip archives. The Sitecore media path resolves without the ``?sc_lang=&hash=``
+# query string (the hash is a rotating cache-buster), so we use the clean URL.
+_ARCHIVE_BASE = "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md"
 HIST_ARCHIVES = {
-    "1999-2015": (
-        "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/"
-        "historical_fred-md.zip?sc_lang=en&hash=8A23C5FAF7A0D743A353D77DF4704028"
-    ),
-    "2015-2024": (
-        "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/"
-        "historical-vintages-of-fred-md-2015-01-to-2024-12.zip"
-        "?sc_lang=en&hash=831F98A7EC8D3809881DF067965B50FF"
-    ),
+    "1999-2015": f"{_ARCHIVE_BASE}/historical_fred-md.zip",
+    "2015-2024": f"{_ARCHIVE_BASE}/historical-vintages-of-fred-md-2015-01-to-2024-12.zip",
 }
 
 REF_COL = "ref_date"
