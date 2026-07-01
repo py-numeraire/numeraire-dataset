@@ -33,6 +33,7 @@ import subprocess
 import tempfile
 import zipfile
 from collections.abc import Sequence
+from importlib.resources import files
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +65,12 @@ _TRANSFORM_LABEL = "Transform:"
 
 _PAT_DASH = re.compile(r"(\d{4})-(\d{2})")  # YYYY-MM.csv / YYYY-MM-md.csv
 _PAT_M = re.compile(r"(\d{4})m(\d{1,2})")  # FRED-MD_YYYYmMM.csv
+
+# A tiny slice that exercises the whole point-in-time machinery rather than covering the economy:
+# INDPRO (output, tcode 5 Δlog, heavily revised), UNRATE (labor, tcode 2 Δ, lightly revised),
+# T10YFFM (10y-FedFunds spread, tcode 1 level, never revised). Three tcodes, three revision
+# regimes (heavy/light/none), all US-gov public sources with names stable across every vintage.
+REPRESENTATIVE_SERIES = ["INDPRO", "UNRATE", "T10YFFM"]
 
 
 def _curl(url: str, dest: Path, timeout: int) -> None:
@@ -242,3 +249,52 @@ def tcode_sidecar(path: str | Path, *, series: list[str] | None = None) -> pd.Da
     if series is not None:
         tcodes = tcodes.reindex(series)
     return tcodes.rename_axis("series").reset_index()
+
+
+def build_fredmd(
+    sources: Sequence[str | Path],
+    *,
+    series: list[str] | None = None,
+    transform: bool = True,
+    out: str | Path | None = None,
+) -> pd.DataFrame:
+    """Assemble one FRED-MD point-in-time table from mixed sources → ``[ref_date, vintage, …]``.
+
+    Each source is a zip archive, a directory of vintage CSVs, or a single vintage CSV. Vintages
+    are deduplicated (same ``(ref_date, vintage)`` kept once) so overlapping archives + recent
+    single downloads stitch cleanly. ``series`` subsets columns (see :data:`REPRESENTATIVE_SERIES`).
+    If ``out`` is given, the table is written there (``.parquet`` suffix → parquet, else CSV).
+    """
+    frames: list[pd.DataFrame] = []
+    for raw in sources:
+        src = Path(raw)
+        if src.suffix.lower() == ".zip":
+            frames.append(build_from_zip(src, transform=transform, series=series))
+        elif src.is_dir():
+            frames.append(build_from_dir(src, transform=transform, series=series))
+        else:
+            frames.append(build_table([src], transform=transform, series=series))
+    table = (
+        pd.concat(frames, ignore_index=True)
+        .drop_duplicates([REF_COL, VINTAGE_COL])
+        .sort_values([VINTAGE_COL, REF_COL])
+        .reset_index(drop=True)
+    )
+    if out is not None:
+        dest = Path(out).expanduser()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.suffix == ".parquet":
+            table.to_parquet(dest, index=False)
+        else:
+            table.to_csv(dest, index=False)
+    return table
+
+
+def load_representative_sample() -> pd.DataFrame:
+    """The tiny bundled FRED-MD point-in-time sample (:data:`REPRESENTATIVE_SERIES`, ~5y vintages).
+
+    Ships with this package so examples/tests run offline; raw levels, ``[ref_date, vintage, …]``.
+    """
+    path = files("numeraire_dataset").joinpath("_samples/fredmd_representative.csv.gz")
+    with path.open("rb") as f:
+        return pd.read_csv(f, compression="gzip", parse_dates=[REF_COL, VINTAGE_COL])
