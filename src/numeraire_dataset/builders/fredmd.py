@@ -1,8 +1,8 @@
 """Build a tidy, point-in-time table from FRED-MD monthly vintages (McCracken-Ng).
 
-FRED-MD ships one CSV per monthly **vintage** (file ``YYYY-MM.csv``): row 1 is the header
-(``sasdate`` + ~128 series), row 2 is the ``Transform:`` row of stationarity codes (tcodes), and
-the body is monthly levels with ``sasdate`` (the reference period) as ``M/1/YYYY``.
+FRED-MD ships one CSV per monthly **vintage**: row 1 is the header (``sasdate`` + ~128 series),
+row 2 is the ``Transform:`` row of stationarity codes (tcodes), and the body is monthly levels with
+``sasdate`` (the reference period) as ``M/1/YYYY``.
 
 This builder stacks vintages into one wide table ``[ref_date, vintage, <series...>]`` — the
 **vintage axis becomes a column** (Croushore-Stark's term; the same word as numeraire's
@@ -19,43 +19,98 @@ Two rules that keep downstream point-in-time use correct:
 
 Different series carry different publication lags, so each vintage's latest reference periods are
 missing for late-released series — the **ragged edge** (Wallis 1986). It is preserved as NaN.
+
+Sources. Recent single vintages download from the St. Louis Fed site as ``YYYY-MM-md.csv``; the full
+history lives in two zip archives (1999-2015 and 2015-01..2024-12). Filenames across these use three
+conventions — ``YYYY-MM.csv``, ``FRED-MD_YYYYmMM.csv``, ``YYYY-MM-md.csv`` — all handled here.
+Downloads go through ``curl`` (the CDN's Akamai TLS fingerprinting rejects Python's urllib).
 """
 
 from __future__ import annotations
 
-import urllib.request
+import re
+import subprocess
+import tempfile
+import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-FRED_MD_BASE = "https://files.stlouisfed.org/files/htdocs/fred-md/monthly"
-_UA = "Mozilla/5.0 (numeraire-dataset; +https://github.com/py-numeraire/numeraire-dataset)"
+# Recent single vintages: new site (``-md.csv``, 2025-04+) with the legacy S3 path as a fallback.
+_FREDMD_NEW = (
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly"
+)
+_FREDMD_S3 = "https://files.stlouisfed.org/files/htdocs/fred-md/monthly"
+
+# Full-history zip archives (the Sitecore ``hash`` is a cache-buster; override if the site rotates).
+HIST_ARCHIVES = {
+    "1999-2015": (
+        "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/"
+        "historical_fred-md.zip?sc_lang=en&hash=8A23C5FAF7A0D743A353D77DF4704028"
+    ),
+    "2015-2024": (
+        "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/"
+        "historical-vintages-of-fred-md-2015-01-to-2024-12.zip"
+        "?sc_lang=en&hash=831F98A7EC8D3809881DF067965B50FF"
+    ),
+}
 
 REF_COL = "ref_date"
 VINTAGE_COL = "vintage"
 _DATE_COL = "sasdate"
 _TRANSFORM_LABEL = "Transform:"
 
+_PAT_DASH = re.compile(r"(\d{4})-(\d{2})")  # YYYY-MM.csv / YYYY-MM-md.csv
+_PAT_M = re.compile(r"(\d{4})m(\d{1,2})")  # FRED-MD_YYYYmMM.csv
 
-def download(
-    vintages: list[str], dest: str | Path, *, base: str = FRED_MD_BASE, timeout: int = 60
-) -> list[Path]:
-    """Download FRED-MD vintage files ``<vintage>.csv`` into ``dest``; return the local paths.
 
-    ``vintages`` are ``"YYYY-MM"`` labels (or ``"current"``). Public data (St. Louis Fed); cite
-    McCracken & Ng (2016). Network egress to ``files.stlouisfed.org`` is required.
+def _curl(url: str, dest: Path, timeout: int) -> None:
+    """Download ``url`` to ``dest`` via curl (Akamai-safe); raise on any failure/empty file."""
+    r = subprocess.run(
+        ["curl", "-sSL", "--fail", "--max-time", str(timeout), "-o", str(dest), url],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0 or not dest.exists() or dest.stat().st_size == 0:
+        raise OSError(f"curl failed for {url}: rc={r.returncode} {r.stderr.strip()[:200]}")
+
+
+def download(vintages: list[str], dest: str | Path, *, timeout: int = 120) -> list[Path]:
+    """Download recent FRED-MD single vintages (``YYYY-MM``) into ``dest``; return local paths.
+
+    Tries the new ``YYYY-MM-md.csv`` URL then the legacy S3 ``YYYY-MM.csv``. Only 2025-04+ vintages
+    are served individually; earlier ones live in the zip archives (see :func:`download_archive`).
+    Public data (cite McCracken & Ng 2016).
     """
     out_dir = Path(dest).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     for v in vintages:
         out = out_dir / f"{v}.csv"
-        req = urllib.request.Request(f"{base}/{v}.csv", headers={"User-Agent": _UA})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            out.write_bytes(resp.read())
+        errors: list[str] = []
+        for url in (f"{_FREDMD_NEW}/{v}-md.csv", f"{_FREDMD_S3}/{v}.csv"):
+            try:
+                _curl(url, out, timeout)
+                break
+            except OSError as e:
+                errors.append(str(e))
+        else:
+            raise OSError(f"all candidate URLs failed for {v}: {'; '.join(errors)}")
         paths.append(out)
     return paths
+
+
+def download_archive(which: str, dest: str | Path, *, timeout: int = 600) -> Path:
+    """Download a full-history zip (``which`` in :data:`HIST_ARCHIVES`, or a URL) into ``dest``."""
+    url = HIST_ARCHIVES.get(which, which)
+    out = Path(dest).expanduser()
+    if out.is_dir():
+        out = out / (which if which in HIST_ARCHIVES else "fred-md-archive") / "archive.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _curl(url, out, timeout)
+    return out
 
 
 def apply_tcode(x: np.ndarray, code: int) -> np.ndarray:
@@ -110,36 +165,47 @@ def read_vintage(path: str | Path) -> tuple[pd.DataFrame, pd.Series]:
     return levels, tcodes
 
 
+def _vintage_label(name: str) -> str | None:
+    """Extract the ``YYYY-MM`` vintage from a filename stem, or None if it carries no date."""
+    m = _PAT_DASH.search(name) or _PAT_M.search(name)
+    return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}" if m else None
+
+
 def _vintage_month_end(label: str) -> pd.Timestamp:
     """``"2025-02"`` → that month's end (the vintage's identity as a date)."""
     return pd.Period(label, freq="M").to_timestamp("M")
 
 
 def build_table(
-    paths: list[str | Path],
+    paths: Sequence[str | Path],
     *,
     transform: bool = True,
     series: list[str] | None = None,
 ) -> pd.DataFrame:
     """Stack FRED-MD vintage files into a wide point-in-time table ``[ref_date, vintage, series]``.
 
-    Each file's name stem must be its ``YYYY-MM`` vintage label. ``transform`` applies each series'
-    tcode **per vintage** (causal, PIT-safe); ``transform=False`` keeps raw levels. ``series``
-    subsets the columns (e.g. a curated public-agency slice). Rows are the ragged edge as-is (NaN).
+    Each file's name must carry its vintage (``YYYY-MM``, ``FRED-MD_YYYYmMM``, or ``YYYY-MM-md``).
+    ``transform`` applies each series' tcode **per vintage** (causal, PIT-safe); ``transform=False``
+    keeps raw levels. ``series`` subsets/orders the columns (missing ones become NaN). Rows are the
+    ragged edge as-is.
     """
     frames: list[pd.DataFrame] = []
     for p in paths:
         p = Path(p)
-        label = p.stem
+        label = _vintage_label(p.stem)
+        if label is None:
+            raise ValueError(f"no vintage YYYY-MM found in filename {p.name!r}")
         levels, tcodes = read_vintage(p)
         if series is not None:
-            levels = levels[series]
-            tcodes = tcodes[series]
+            levels = levels.reindex(columns=series)
+            tcodes = tcodes.reindex(series)
         if transform:
-            levels = pd.DataFrame(
-                {c: apply_tcode(levels[c].to_numpy(), int(tcodes[c])) for c in levels.columns},
-                index=levels.index,
-            )
+            cols = {}
+            for c in levels.columns:
+                tc = tcodes.get(c)
+                arr = levels[c].to_numpy()
+                cols[c] = apply_tcode(arr, int(tc)) if pd.notna(tc) else arr
+            levels = pd.DataFrame(cols, index=levels.index)
         frame = levels.reset_index()
         frame.insert(1, VINTAGE_COL, _vintage_month_end(label))
         frames.append(frame)
@@ -148,9 +214,31 @@ def build_table(
     return table.sort_values([VINTAGE_COL, REF_COL]).reset_index(drop=True)
 
 
+def build_from_dir(
+    directory: str | Path, *, transform: bool = True, series: list[str] | None = None
+) -> pd.DataFrame:
+    """Build from every vintage CSV under ``directory`` (recurses; non-vintage files skipped)."""
+    paths = [
+        p for p in sorted(Path(directory).glob("**/*.csv")) if _vintage_label(p.stem) is not None
+    ]
+    if not paths:
+        raise ValueError(f"no vintage CSVs found under {directory}")
+    return build_table(paths, transform=transform, series=series)
+
+
+def build_from_zip(
+    zip_path: str | Path, *, transform: bool = True, series: list[str] | None = None
+) -> pd.DataFrame:
+    """Extract a FRED-MD history zip to a temp dir and build the table from its vintage CSVs."""
+    with tempfile.TemporaryDirectory() as td:
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(td)
+        return build_from_dir(td, transform=transform, series=series)
+
+
 def tcode_sidecar(path: str | Path, *, series: list[str] | None = None) -> pd.DataFrame:
     """``[series, tcode]`` metadata from one vintage (tcodes are stable across vintages)."""
     _, tcodes = read_vintage(path)
     if series is not None:
-        tcodes = tcodes[series]
+        tcodes = tcodes.reindex(series)
     return tcodes.rename_axis("series").reset_index()
