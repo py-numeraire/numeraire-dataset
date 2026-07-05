@@ -5,6 +5,14 @@ Open, reproducible **data loaders + builders** for
 fetches public (and, with your own WRDS credentials, licensed) sources and cleans them into tidy,
 **point-in-time** tables that `numeraire` consumes.
 
+## Install
+
+```bash
+pip install numeraire-dataset               # frame loaders + builders (tidyfinance backend)
+pip install "numeraire-dataset[numeraire]"  # + the point-in-time view helpers (numeraire bridge)
+pip install "numeraire-dataset[wrds]"       # + live CRSP/Compustat pulls (your own WRDS account)
+```
+
 ## Two layers
 
 - **`sources`** — [**tidyfinance**](https://github.com/tidy-finance/py-tidyfinance) (MIT) is the
@@ -61,5 +69,15 @@ from numeraire_dataset.builders import fredmd
 paths = fredmd.download(vintages=["2025-01", "2025-02", "2025-03"], dest="~/.numeraire_data")
 table = fredmd.build_table(paths, transform=True)   # tidy [reference, vintage, series…]
 ```
+
+### Frame loaders vs. `*_view` helpers
+
+The split is intentional, not an oversight. **Frame loaders** (`load_ff_factors`,
+`load_goyal_welch`) return plain tidy `pandas` frames and carry **no `numeraire` dependency**, so
+they are usable on their own. The **`*_view` helpers** (`load_gw_view`, `zones.view`) add the
+optional bridge into a `numeraire` view plus a `data_vintage` stamp, and only import `numeraire`
+lazily (install the `[numeraire]` extra). A frame loader is therefore a strict subset of the
+work a view helper does — the names differ because their return contracts and dependency footprints
+differ, and both are kept rather than collapsed into one signature.
 
 License: **BSD-3-Clause** (code). Source datasets keep their own terms — see each builder's docstring.

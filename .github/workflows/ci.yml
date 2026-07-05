@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # The single required check. The WRDS + network tests are deselected by default (pyproject
+  # addopts = "-m 'not network and not wrds'"), so CI never touches live credentials or the network.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # numeraire is not on PyPI yet; the local uv source ([tool.uv.sources]) pins the sibling
+      # checkout at ../numeraire, so provide both repos side by side exactly as they sit locally.
+      - name: Check out numeraire-dataset
+        uses: actions/checkout@v4
+        with:
+          path: numeraire-dataset
+          fetch-depth: 0   # full history so hatch-vcs derives the version
+      - name: Check out numeraire (dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: py-numeraire/numeraire
+          ref: main
+          path: numeraire
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with: { python-version: "3.12" }
+      - name: Sync
+        working-directory: numeraire-dataset
+        run: uv sync --extra dev
+      - name: Lint & format
+        working-directory: numeraire-dataset
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Type check
+        working-directory: numeraire-dataset
+        run: uv run basedpyright src
+      - name: Tests
+        working-directory: numeraire-dataset
+        run: uv run pytest
+      - name: Build
+        working-directory: numeraire-dataset
+        run: uv build
