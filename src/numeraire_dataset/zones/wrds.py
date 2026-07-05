@@ -33,7 +33,9 @@ from numeraire_dataset.zones.raw import RawMeta, raw_dir, write_meta
 from numeraire_dataset.zones.steps import content_digest, get_step, run_step
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    import wrds as _wrds
+    # Optional [wrds] extra — not installed in the default/dev env. The lazy runtime import in
+    # connect() carries the same guard; this one only feeds the return/param annotations below.
+    import wrds as _wrds  # pyright: ignore[reportMissingImports]
 
 _PARQUET = "data.parquet"
 
@@ -106,7 +108,7 @@ def connect(
     straight to the connector for this process only — nothing is written to disk and no ``.pgpass``
     is created. Extra ``kwargs`` pass through to :class:`wrds.Connection`.
     """
-    import wrds  # lazy: only needed for a live pull
+    import wrds  # pyright: ignore[reportMissingImports]  # lazy: only the [wrds] extra provides it
 
     user = username or os.environ.get("WRDS_USERNAME") or os.environ.get("WRDS_USER")
     if not user:
