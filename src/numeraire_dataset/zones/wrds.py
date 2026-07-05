@@ -30,15 +30,24 @@ import pandas as pd
 
 from numeraire_dataset.zones.lock import DataLock
 from numeraire_dataset.zones.raw import RawMeta, raw_dir, write_meta
-from numeraire_dataset.zones.steps import content_digest, run_step
+from numeraire_dataset.zones.steps import content_digest, get_step, run_step
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import wrds as _wrds
 
 _PARQUET = "data.parquet"
 
-# Default raw vintage stamp for a WRDS pull (a monthly-cadence snapshot label). Override per pull.
-DEFAULT_VINTAGE = os.environ.get("WRDS_VINTAGE", "2025-07")
+
+def default_vintage() -> str:
+    """The default raw-vintage stamp for a WRDS pull, resolved **at call time**.
+
+    Uses the explicit ``WRDS_VINTAGE`` environment variable when set; otherwise the current
+    year-month (UTC), e.g. ``"2026-07"``. Resolving live avoids a hard-coded, silently-stale label
+    that would cache/lock a fresh pull under a wrong vintage. Pass an explicit ``vintage=`` to pin a
+    pull to a specific release date (a dated point-in-time vintage).
+    """
+    return os.environ.get("WRDS_VINTAGE") or dt.datetime.now(dt.UTC).strftime("%Y-%m")
+
 
 # Standard raw pulls, keyed by raw ``source`` name. crspm (monthly cadence) is preferred over crsp.
 # The schema is baked into the SQL, so it participates in the pull's query_hash identity.
@@ -133,7 +142,7 @@ def pull_raw(
     conn: _wrds.Connection,
     source: str,
     sql: str,
-    vintage: str = DEFAULT_VINTAGE,
+    vintage: str | None = None,
     *,
     home: str | Path | None = None,
     pit_status: str = "snapshot",
@@ -143,8 +152,10 @@ def pull_raw(
 
     Returns the cached frame without hitting WRDS when it already exists (unless ``refresh``). The
     licensed bytes stay in the outside-repo data home. ``pit_status`` defaults to ``"snapshot"`` — a
-    latest, revised WRDS pull is not itself point-in-time.
+    latest, revised WRDS pull is not itself point-in-time. ``vintage`` defaults to
+    :func:`default_vintage` (``WRDS_VINTAGE`` or the current year-month).
     """
+    vintage = vintage or default_vintage()
     d = raw_dir(source, vintage, home=home)
     parquet = d / _PARQUET
     if parquet.exists() and not refresh:
@@ -167,12 +178,13 @@ def pull_raw(
 def pull_standard(
     conn: _wrds.Connection,
     *,
-    vintage: str = DEFAULT_VINTAGE,
+    vintage: str | None = None,
     home: str | Path | None = None,
     sources: tuple[str, ...] | None = None,
     refresh: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Pull (and cache) the standard raw tables; returns ``{source: frame}``."""
+    vintage = vintage or default_vintage()
     names = sources if sources is not None else tuple(STANDARD_QUERIES)
     out: dict[str, pd.DataFrame] = {}
     for source in names:
@@ -185,7 +197,7 @@ def pull_standard(
 def load_clean(
     conn: _wrds.Connection | None = None,
     *,
-    vintage: str = DEFAULT_VINTAGE,
+    vintage: str | None = None,
     home: str | Path | None = None,
     lock: DataLock | None = None,
     write_lock: bool = True,
@@ -203,8 +215,10 @@ def load_clean(
 
     A live ``conn`` is required unless every raw table is already cached (then pass ``conn=None``).
     """
+    vintage = vintage or default_vintage()
     lock = lock if lock is not None else DataLock()
     raw: dict[str, pd.DataFrame] = {}
+    raw_digests: dict[str, str] = {}
     for source, sql in STANDARD_QUERIES.items():
         if conn is None:
             if not raw_cached(source, vintage, home=home):
@@ -213,6 +227,7 @@ def load_clean(
         else:
             raw[source] = pull_raw(conn, source, sql, vintage, home=home, refresh=refresh)
         digest = content_digest(raw[source])
+        raw_digests[source] = digest
         lock.add_raw(source, vintage, digest, pit_status="snapshot")
 
     frames: dict[str, pd.DataFrame] = {}
@@ -224,9 +239,16 @@ def load_clean(
     }
     for step_name, inputs in _CLEAN_INPUTS.items():
         step_frames = {input_name: raw[src] for input_name, src in inputs.items()}
-        input_hashes = {input_name: f"{src}@{vintage}" for input_name, src in inputs.items()}
+        # Chain the raw CONTENT digest (not just the source@vintage label) into the clean recipe
+        # hash: a re-pull with different bytes under the SAME vintage label must change the clean
+        # table's data_vintage, so the provenance stamp can never silently collide. The human-
+        # readable source@vintage keys are still recorded as the lock entry's `inputs` list.
+        input_hashes = {
+            input_name: f"{src}@{vintage}#{raw_digests[src]}" for input_name, src in inputs.items()
+        }
+        input_labels = [f"{src}@{vintage}" for src in inputs.values()]
         built = run_step(step_name, step_frames, input_hashes=input_hashes)
-        lock.add_clean(built, inputs=list(input_hashes.values()), step_version=1)
+        lock.add_clean(built, inputs=input_labels, step_version=get_step(step_name).version)
         frames[friendly[step_name]] = built.frame
 
     frames["ff"] = raw["ff_factors_monthly"]

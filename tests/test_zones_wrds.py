@@ -163,6 +163,26 @@ def test_load_clean_builds_tables_and_records_lock(tmp_path: Path) -> None:
     assert (tmp_path / "data.lock.json").exists()
 
 
+def test_clean_data_vintage_tracks_raw_content(tmp_path: Path) -> None:
+    # Same vintage LABEL, different raw BYTES -> the clean data_vintage MUST differ, so a re-pull
+    # with changed content can never silently reuse a stale provenance stamp (the recipe hash must
+    # chain the raw content digest, not just the source@vintage label).
+    base = _synth_raw()
+    _, lock_a = wz.load_clean(_FakeConn(base), vintage="test", home=tmp_path / "a")
+
+    mutated = _synth_raw()
+    mutated["comp_funda"] = mutated["comp_funda"].copy()
+    mutated["comp_funda"].loc[0, "seq"] = 999.0  # different bytes under the same source@vintage
+    _, lock_b = wz.load_clean(_FakeConn(mutated), vintage="test", home=tmp_path / "b")
+
+    dv_a = lock_a.data_vintage("compustat_annual_clean")
+    dv_b = lock_b.data_vintage("compustat_annual_clean")
+    assert dv_a != dv_b
+    # a table whose raw inputs are byte-identical keeps a stable stamp: only content-changed
+    # tables move, so the stamp is a faithful content fingerprint, not a blanket rebuild marker.
+    assert lock_a.data_vintage("ccm_links_clean") == lock_b.data_vintage("ccm_links_clean")
+
+
 def test_load_clean_from_cache_without_conn(tmp_path: Path) -> None:
     conn = _FakeConn(_synth_raw())
     wz.load_clean(conn, vintage="test", home=tmp_path)  # populate cache
