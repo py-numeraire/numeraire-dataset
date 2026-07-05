@@ -101,6 +101,11 @@ def compustat_annual_clean(funda: pd.DataFrame, *, min_book_equity: float = 0.0)
 # `crsp.ccmxpf_lnkhist`, but tidyfinance's metadata references `ccmxpf_linktable` — a name
 # mismatch that breaks the CCM pull. Our input name follows the real table; flagged for an upstream
 # issue/PR (deferred pending sign-off, like the FRED-MD contribution).
+# NOTE (WRDS schema choice): WRDS ships the same CRSP tables under three update cadences —
+# `crsp` (annual), `crspq` (quarterly), `crspm` (monthly). Prefer `crspm.*` when pulling: fresher
+# vintages, identical table layout. The schema belongs in the raw pull's `(source, vintage)`
+# identity / query_hash, not in this step (which only sees the frame), so switching cadence never
+# silently changes a recipe.
 @step(name="ccm_links_clean", version=1, inputs=["ccmxpf_linkhist"], output="ccm_links_clean")
 def ccm_links_clean(
     ccmxpf_linkhist: pd.DataFrame,
