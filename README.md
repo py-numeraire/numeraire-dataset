@@ -53,7 +53,7 @@ from numeraire_dataset import load_ff_factors, load_gw_view
 
 ff = load_ff_factors()                       # date, mkt_excess, smb, hml, risk_free  (decimals)
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
-# → feed `view` straight into numeraire's walk_forward_forecast; `vintage` is the provenance stamp.
+# → feed `view` straight into numeraire's backtest_forecast; `vintage` is the provenance stamp.
 
 # Vintage-aware FRED-MD (what tidyfinance lacks) via the local builder:
 from numeraire_dataset.builders import fredmd

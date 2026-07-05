@@ -26,7 +26,7 @@ def to_cross_section_view(
 ) -> CrossSectionView:
     """Build a numeraire :class:`CrossSectionView` from a tidy clean panel (lazy numeraire import).
 
-    Pass the ``DataLock.data_vintage(name)`` string to the engine (``walk_forward(...,
+    Pass the ``DataLock.data_vintage(name)`` string to the engine (``backtest_weights(...,
     data_vintage=...)``) so a downstream result carries the provenance stamp — the view itself holds
     no provenance state.
     """

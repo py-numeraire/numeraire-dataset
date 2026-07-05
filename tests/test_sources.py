@@ -57,10 +57,10 @@ def test_load_gw_view_offline(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_view_drives_walk_forward(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The view is engine-ready: a trivial historical-mean estimator runs through walk_forward.
+    # The view is engine-ready: a trivial historical-mean estimator runs through backtest_weights.
     from numeraire.core import capabilities
     from numeraire.core.data import TimeSeriesView
-    from numeraire.core.engine import ForecastOutput, walk_forward_forecast
+    from numeraire.core.engine import ForecastOutput, backtest_forecast
 
     class _HistoricalMean:
         def fit(self, view: TimeSeriesView) -> _HistoricalMean:
@@ -74,7 +74,7 @@ def test_view_drives_walk_forward(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(sources.tf, "download_data", lambda **_: _synthetic_gw(80))
     view, _ = load_gw_view()
-    out = walk_forward_forecast(_HistoricalMean(), view, min_train=20, method="hm")
+    out = backtest_forecast(_HistoricalMean(), view, min_train=20, method="hm")
     assert isinstance(out, ForecastOutput)
     # 80 rows - 1 NaN = 79; origins range(min_train-1, n-horizon) = range(19, 78) -> 59 forecasts.
     assert len(out.forecasts) == 59
