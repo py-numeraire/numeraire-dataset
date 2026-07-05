@@ -29,6 +29,7 @@ from numeraire_dataset.zones import (
 from numeraire_dataset.zones.clean import (
     ccm_links_clean,
     compustat_annual_clean,
+    compustat_quarterly_clean,
     crsp_monthly_clean,
 )
 from numeraire_dataset.zones.steps import Step
@@ -38,8 +39,14 @@ from numeraire_dataset.zones.steps import Step
 
 def test_clean_builders_are_registered() -> None:
     names = available_steps()
-    assert {"crsp_monthly_clean", "compustat_annual_clean", "ccm_links_clean"} <= set(names)
+    assert {
+        "crsp_monthly_clean",
+        "compustat_annual_clean",
+        "compustat_quarterly_clean",
+        "ccm_links_clean",
+    } <= set(names)
     assert get_step("crsp_monthly_clean").inputs == ("msf", "msenames", "msedelist")
+    assert get_step("compustat_quarterly_clean").inputs == ("fundq",)
 
 
 def test_register_duplicate_and_decorator() -> None:
@@ -153,6 +160,32 @@ def test_compustat_annual_clean_be_op_inv() -> None:
     assert np.isnan(a2000["inv"])  # first year: no prior assets
     a2001 = out[out["datadate"] == pd.Timestamp("2001-12-31")].iloc[0]
     assert a2001["inv"] == pytest.approx(550.0 / 500.0 - 1.0)  # asset growth
+
+
+def test_compustat_quarterly_clean_roe_and_availability() -> None:
+    fundq = pd.DataFrame(
+        {
+            "gvkey": ["A", "A", "A", "B"],
+            "datadate": pd.to_datetime(["2000-03-31", "2000-06-30", "2000-09-30", "2000-06-30"]),
+            "rdq": pd.to_datetime(["2000-04-20", "2000-07-18", pd.NaT, "2000-07-25"]),
+            "ibq": [3.0, 4.0, 5.0, 2.0],
+            "seqq": [100.0, 110.0, 120.0, 50.0],
+            "ceqq": [90.0, 100.0, 110.0, 45.0],
+            "pstkq": [0.0, 0.0, 0.0, 0.0],
+            "atq": [200.0, 220.0, 240.0, 100.0],
+            "ltq": [80.0, 90.0, 100.0, 40.0],
+            "txditcq": [5.0, 5.0, 6.0, 0.0],
+            "pstkrq": [0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    out = compustat_quarterly_clean(fundq)
+    # A's first quarter has no lagged BE -> dropped; second quarter uses Q1 BE = seqq+txditc-pref
+    a2 = out[(out["gvkey"] == "A") & (out["datadate"] == pd.Timestamp("2000-06-30"))].iloc[0]
+    assert a2["roe_q"] == pytest.approx(4.0 / (100.0 + 5.0 - 0.0))
+    assert a2["avail_date"] == pd.Timestamp("2000-07-31")  # rdq month-end
+    # A's third quarter has a missing rdq -> conservative fallback datadate + 4 months
+    a3 = out[(out["gvkey"] == "A") & (out["datadate"] == pd.Timestamp("2000-09-30"))].iloc[0]
+    assert a3["avail_date"] == pd.Timestamp("2001-01-31")
 
 
 def test_ccm_links_clean_filters_and_renames() -> None:

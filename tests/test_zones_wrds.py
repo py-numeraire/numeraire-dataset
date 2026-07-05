@@ -62,6 +62,21 @@ def _synth_raw() -> dict[str, pd.DataFrame]:
             "ib": [10.0, 12.0],
         }
     )
+    fundq = pd.DataFrame(
+        {
+            "gvkey": ["001", "001", "001"],
+            "datadate": ["2016-06-30", "2016-09-30", "2016-12-31"],
+            "rdq": ["2016-07-25", "2016-10-24", "2017-01-23"],
+            "ibq": [3.0, 3.5, 4.0],
+            "seqq": [100.0, 105.0, 110.0],
+            "ceqq": [90.0, 95.0, 100.0],
+            "pstkq": [0.0, 0.0, 0.0],
+            "atq": [200.0, 210.0, 220.0],
+            "ltq": [80.0, 85.0, 90.0],
+            "txditcq": [5.0, 5.0, 6.0],
+            "pstkrq": [0.0, 0.0, 0.0],
+        }
+    )
     ccm = pd.DataFrame(
         {
             "gvkey": ["001"],
@@ -80,6 +95,7 @@ def _synth_raw() -> dict[str, pd.DataFrame]:
         "crspm_msenames": msenames,
         "crspm_msedelist": msedelist,
         "comp_funda": funda,
+        "comp_fundq": fundq,
         "crsp_ccmlink": ccm,
         "ff_factors_monthly": ff,
     }
@@ -125,14 +141,20 @@ def test_load_clean_builds_tables_and_records_lock(tmp_path: Path) -> None:
     frames, lock = wz.load_clean(conn, vintage="test", home=tmp_path)
 
     # clean tables built and non-empty
-    assert {"crsp", "compustat", "ccm", "ff", "funda", "msenames"} <= set(frames)
+    assert {"crsp", "compustat", "compustat_q", "ccm", "ff", "funda", "msenames"} <= set(frames)
     assert not frames["crsp"].empty
     assert {"permno", "date", "ret", "mktcap"} <= set(frames["crsp"].columns)
+    assert {"gvkey", "roe_q", "avail_date"} <= set(frames["compustat_q"].columns)
 
     # lock carries a raw entry per source and a clean entry per builder, with a derivable stamp
     kinds = {k: v["kind"] for k, v in lock.artifacts.items()}
     assert kinds["crspm_msf@test"] == "raw"
-    for clean in ("crsp_monthly_clean", "compustat_annual_clean", "ccm_links_clean"):
+    for clean in (
+        "crsp_monthly_clean",
+        "compustat_annual_clean",
+        "compustat_quarterly_clean",
+        "ccm_links_clean",
+    ):
         assert kinds[clean] == "clean"
         stamp = lock.data_vintage(clean)
         assert stamp.startswith(f"{clean}@") and len(stamp.split("@")[1]) == 12

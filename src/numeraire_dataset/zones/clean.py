@@ -97,6 +97,58 @@ def compustat_annual_clean(funda: pd.DataFrame, *, min_book_equity: float = 0.0)
     return out
 
 
+@step(
+    name="compustat_quarterly_clean",
+    version=1,
+    inputs=["fundq"],
+    output="compustat_quarterly_clean",
+)
+def compustat_quarterly_clean(
+    fundq: pd.DataFrame,
+    *,
+    min_book_equity: float = 0.0,
+    rdq_fallback_months: int = 4,
+) -> pd.DataFrame:
+    """Tidy quarterly Compustat: fresh-earnings ROE with an announcement-dated availability month.
+
+    Reproduces the Hou-Xue-Zhang ROE construction from the quarterly file: ``roe_q`` = income
+    before extraordinary items (``ibq``) over **one-quarter-lagged** book equity, where quarterly
+    book equity = shareholders' equity (``seqq``, else ``ceqq+pstkq``, else ``atq-ltq``) + deferred
+    taxes (``txditcq``) - preferred stock (``pstkrq``, else ``pstkq``). Rows whose lagged book
+    equity is ``<= min_book_equity`` yield a missing ROE and are dropped.
+
+    The point-in-time part is the **availability month** ``avail_date``: HXZ time ROE off the most
+    recent *public* quarterly earnings announcement, Compustat item ``rdq``. We use the announcement
+    date where present; when ``rdq`` is missing we fall back to ``datadate + rdq_fallback_months``
+    (default 4 months — conservative relative to the ~2-month typical filing gap, so a missing
+    announcement date never manufactures look-ahead). ``avail_date`` is floored at ``datadate`` so
+    a stray early ``rdq`` cannot predate the fiscal quarter it reports. Both are month-end stamped;
+    the downstream monthly panel maps each firm-month to its most recently *available* ROE.
+
+    Output columns: ``gvkey, datadate, rdq, roe_q, avail_date`` (one row per fiscal quarter).
+    """
+    df = fundq.copy()
+    df["datadate"] = pd.to_datetime(df["datadate"]) + pd.offsets.MonthEnd(0)
+    df = df.sort_values(["gvkey", "datadate"], kind="stable").reset_index(drop=True)
+
+    def _c(col: str) -> pd.Series:
+        return df[col] if col in df else pd.Series(np.nan, index=df.index)
+
+    equity = _c("seqq").fillna(_c("ceqq") + _c("pstkq")).fillna(_c("atq") - _c("ltq"))
+    pref = _c("pstkrq").fillna(_c("pstkq")).fillna(0.0)
+    df["be_q"] = equity + _c("txditcq").fillna(0.0) - pref
+    df["be_q_lag"] = df.groupby("gvkey")["be_q"].shift(1)
+    df["roe_q"] = _c("ibq") / df["be_q_lag"].where(df["be_q_lag"] > min_book_equity)
+
+    # availability = announcement month; fallback to a conservative reporting lag; never < datadate
+    rdq = pd.to_datetime(_c("rdq"), errors="coerce") + pd.offsets.MonthEnd(0)
+    fallback = df["datadate"] + pd.offsets.MonthEnd(rdq_fallback_months)
+    df["avail_date"] = rdq.fillna(fallback).clip(lower=df["datadate"])
+
+    out = df[["gvkey", "datadate", "rdq", "roe_q", "avail_date"]].dropna(subset=["roe_q"])
+    return out.reset_index(drop=True)
+
+
 # NOTE (upstream, to file with py-tidyfinance): the WRDS CCM link history table is
 # `crsp.ccmxpf_lnkhist`, but tidyfinance's metadata references `ccmxpf_linktable` — a name
 # mismatch that breaks the CCM pull. Our input name follows the real table; flagged for an upstream

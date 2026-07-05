@@ -56,6 +56,12 @@ STANDARD_QUERIES: dict[str, str] = {
         "where indfmt='INDL' and datafmt='STD' and popsrc='D' and consol='C' "
         "and datadate >= '1954-01-01'"
     ),
+    "comp_fundq": (
+        "select gvkey, datadate, rdq, ibq, seqq, ceqq, pstkq, atq, ltq, txditcq, pstkrq "
+        "from comp.fundq "
+        "where indfmt='INDL' and datafmt='STD' and popsrc='D' and consol='C' "
+        "and datadate >= '1954-01-01'"
+    ),
     "crsp_ccmlink": (
         "select gvkey, lpermno, linktype, linkprim, linkdt, linkenddt from crsp.ccmxpf_lnkhist"
     ),
@@ -70,6 +76,7 @@ _CLEAN_INPUTS: dict[str, dict[str, str]] = {
         "msedelist": "crspm_msedelist",
     },
     "compustat_annual_clean": {"funda": "comp_funda"},
+    "compustat_quarterly_clean": {"fundq": "comp_fundq"},
     "ccm_links_clean": {"ccmxpf_linkhist": "crsp_ccmlink"},
 }
 
@@ -187,9 +194,10 @@ def load_clean(
     """Pull the standard raw tables, run the clean builders, and record the provenance lock.
 
     Returns ``(frames, lock)`` where ``frames`` maps a friendly name to a frame:
-    ``crsp`` / ``compustat`` / ``ccm`` (built clean tables), ``ff`` (raw Fama-French factors), plus
-    the raw ``funda`` and ``msenames`` (needed for characteristics the clean tables drop, e.g.
-    Compustat ``ib`` or the CRSP ``ticker`` map). The returned :class:`DataLock` carries a
+    ``crsp`` / ``compustat`` / ``compustat_q`` / ``ccm`` (built clean tables — ``compustat_q`` is
+    the quarterly fresh-earnings ROE table), ``ff`` (raw Fama-French factors), plus the raw
+    ``funda`` and ``msenames`` (needed for characteristics the clean tables drop, e.g. Compustat
+    ``ib`` or the CRSP ``ticker`` map). The returned :class:`DataLock` carries a
     ``data_vintage`` stamp for each clean table; it is written to ``data.lock.json`` in the data
     home when ``write_lock`` (the numeraire-facing provenance record).
 
@@ -211,6 +219,7 @@ def load_clean(
     friendly = {
         "crsp_monthly_clean": "crsp",
         "compustat_annual_clean": "compustat",
+        "compustat_quarterly_clean": "compustat_q",
         "ccm_links_clean": "ccm",
     }
     for step_name, inputs in _CLEAN_INPUTS.items():
