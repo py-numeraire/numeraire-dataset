@@ -149,10 +149,11 @@ def compustat_quarterly_clean(
     return out.reset_index(drop=True)
 
 
-# NOTE (upstream, to file with py-tidyfinance): the WRDS CCM link history table is
-# `crsp.ccmxpf_lnkhist`, but tidyfinance's metadata references `ccmxpf_linktable` — a name
-# mismatch that breaks the CCM pull. Our input name follows the real table; flagged for an upstream
-# issue/PR (deferred pending sign-off, like the FRED-MD contribution).
+# NOTE (CCM link table): we read the WRDS link-history view `crsp.ccmxpf_lnkhist`. tidyfinance's
+# `list_supported_datasets()` advertises the CCM source as `crsp.ccmxpf_linktable`, but its code
+# actually queries `crsp.ccmxpf_lnkhist` too, so the download is correct — the label is only a
+# cosmetic metadata discrepancy (verified live: both views exist and resolve; `linktable` merely
+# adds a `usedflag` column). NOT a functional bug; no upstream fix warranted.
 # NOTE (WRDS schema choice): WRDS ships the same CRSP tables under three update cadences —
 # `crsp` (annual), `crspq` (quarterly), `crspm` (monthly). Prefer `crspm.*` when pulling: fresher
 # vintages, identical table layout. The schema belongs in the raw pull's `(source, vintage)`
