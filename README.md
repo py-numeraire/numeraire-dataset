@@ -43,7 +43,7 @@ raw vendor files  ──build (this package)──▶  tidy point-in-time table 
 |---|---|---|---|
 | `fredmd` | FRED-MD monthly vintages (St. Louis Fed, McCracken-Ng) | public (cite McCracken-Ng 2016) | in progress |
 | `famafrench` | Ken French Data Library | public (cite, carry copyright notice) | planned |
-| `wrds.*` | CRSP / Compustat factor panels (your WRDS account) | **not redistributable** — local only | planned |
+| `zones.wrds` | CRSP / Compustat panels (your WRDS account) | **not redistributable** — local only | implemented |
 
 ## Usage
 

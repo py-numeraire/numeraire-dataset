@@ -74,9 +74,7 @@ def step(
     return decorate
 
 
-def recipe_hash(
-    name: str, version: int, params: dict[str, Any], input_hashes: list[str]
-) -> str:
+def recipe_hash(name: str, version: int, params: dict[str, Any], input_hashes: list[str]) -> str:
     """SHA-256 of canonical ``{name, version, params, inputs}`` JSON (chains via input hashes)."""
     payload = {
         "name": name,
