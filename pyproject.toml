@@ -69,5 +69,8 @@ include = ["src/numeraire_dataset"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not network'"
-markers = ["network: hits a live data source (deselected by default; run with -m network)"]
+addopts = "-m 'not network and not wrds'"
+markers = [
+  "network: hits a live data source (deselected by default; run with -m network)",
+  "wrds: hits live WRDS behind the user's own credentials (deselected; run with -m wrds)",
+]

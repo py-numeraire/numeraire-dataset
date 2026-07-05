@@ -1,0 +1,122 @@
+"""Clean-zone builders: CRSP monthly, Compustat annual, and CCM links — as registered steps.
+
+Each builder is a pure ``frame(s) -> frame`` step following the tidy-finance / CIZ (CRSP-Compustat
+merged, "Center for Research in Security Prices" conventions) recipe, with every filter/threshold an
+**explicit parameter** so it participates in the recipe hash (preprocessing is pinned like the
+method). These transform *already-pulled* raw frames, so they are testable on synthetic frames with
+the WRDS schema — no live credentials needed. Live validation rides the ``WRDS-CRED`` golden tier.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from numeraire_dataset.zones.steps import step
+
+# CRSP delisting codes with a known performance-related delisting return convention (CIZ / Shumway):
+# a missing delisting return for these codes is replaced by -30% (partial recovery assumption).
+_PERF_DELIST = (500, *range(520, 585))
+_PERF_DELIST_FILL = -0.30
+
+
+@step(
+    name="crsp_monthly_clean",
+    version=1,
+    inputs=["msf", "msenames", "msedelist"],
+    output="crsp_monthly_clean",
+)
+def crsp_monthly_clean(
+    msf: pd.DataFrame,
+    msenames: pd.DataFrame,
+    msedelist: pd.DataFrame,
+    *,
+    share_codes: tuple[int, ...] = (10, 11),
+    exchanges: tuple[int, ...] = (1, 2, 3),
+) -> pd.DataFrame:
+    """Tidy monthly CRSP: common-stock filter, delisting-adjusted returns, month-end mktcap.
+
+    ``msf`` = monthly stock file (``permno, date, ret, prc, shrout``); ``msenames`` = the name
+    history (``permno, namedt, nameendt, shrcd, exchcd``); ``msedelist`` = delisting returns
+    (``permno, date, dlret, dlstcd``). Keeps ``shrcd in share_codes`` and ``exchcd in exchanges``
+    (default common stock on NYSE/AMEX/NASDAQ), adjusts returns for delisting (missing perf-delist
+    returns filled at -30%), and computes ``mktcap = |prc| * shrout`` (thousands -> $millions).
+    """
+    df = msf.copy()
+    df["date"] = pd.to_datetime(df["date"]) + pd.offsets.MonthEnd(0)
+    names = msenames.copy()
+    # join the name record in force at each date (namedt <= date <= nameendt)
+    names["namedt"] = pd.to_datetime(names["namedt"])
+    names["nameendt"] = pd.to_datetime(names["nameendt"]).fillna(pd.Timestamp("2100-12-31"))
+    name_cols = ["permno", "namedt", "nameendt", "shrcd", "exchcd"]
+    df = df.merge(names[name_cols], on="permno", how="left")
+    df = df[(df["date"] >= df["namedt"]) & (df["date"] <= df["nameendt"])]
+    df = df[df["shrcd"].isin(share_codes) & df["exchcd"].isin(exchanges)]
+
+    de = msedelist.copy()
+    de["date"] = pd.to_datetime(de["date"]) + pd.offsets.MonthEnd(0)
+    df = df.merge(de[["permno", "date", "dlret", "dlstcd"]], on=["permno", "date"], how="left")
+    perf = df["dlstcd"].isin(_PERF_DELIST) & df["dlret"].isna()
+    df.loc[perf, "dlret"] = _PERF_DELIST_FILL
+    dlret = df["dlret"].fillna(0.0)
+    df["ret"] = (1.0 + df["ret"].fillna(0.0)) * (1.0 + dlret) - 1.0
+
+    df["mktcap"] = (df["prc"].abs() * df["shrout"]) / 1000.0  # shrout in thousands -> $millions
+    out = df[["permno", "date", "ret", "mktcap", "exchcd", "shrcd"]].copy()
+    out = out.sort_values(["permno", "date"], kind="stable").reset_index(drop=True)
+    return out
+
+
+@step(name="compustat_annual_clean", version=1, inputs=["funda"], output="compustat_annual_clean")
+def compustat_annual_clean(funda: pd.DataFrame, *, min_book_equity: float = 0.0) -> pd.DataFrame:
+    """Tidy annual Compustat: book equity, operating profitability, and asset-growth investment.
+
+    ``be`` = stockholders' equity (``seq``, else ``ceq+pstk``, else ``at-lt``) + deferred taxes
+    (``txditc``) - preferred stock (``pstkrv``, else ``pstkl``, else ``pstk``); rows with
+    ``be <= min_book_equity`` are dropped. ``op`` = (``revt`` - ``cogs`` - ``xsga`` - ``xint``)/be.
+    ``inv`` = year-over-year growth in total assets (``at``), by ``gvkey``.
+    """
+    df = funda.copy()
+    df["datadate"] = pd.to_datetime(df["datadate"]) + pd.offsets.MonthEnd(0)
+
+    def _c(col: str) -> pd.Series:
+        return df[col] if col in df else pd.Series(np.nan, index=df.index)
+
+    equity = _c("seq").fillna(_c("ceq") + _c("pstk")).fillna(_c("at") - _c("lt"))
+    pref = _c("pstkrv").fillna(_c("pstkl")).fillna(_c("pstk")).fillna(0.0)
+    df["be"] = equity + _c("txditc").fillna(0.0) - pref
+    df = df[df["be"] > min_book_equity]
+
+    df["op"] = (
+        _c("revt") - _c("cogs").fillna(0.0) - _c("xsga").fillna(0.0) - _c("xint").fillna(0.0)
+    ) / df["be"]
+
+    df = df.sort_values(["gvkey", "datadate"], kind="stable")
+    df["inv"] = df.groupby("gvkey")["at"].pct_change()
+    out = df[["gvkey", "datadate", "be", "op", "inv", "at"]].reset_index(drop=True)
+    return out
+
+
+# NOTE (upstream, to file with py-tidyfinance): the WRDS CCM link history table is
+# `crsp.ccmxpf_lnkhist`, but tidyfinance's metadata references `ccmxpf_linktable` — a name
+# mismatch that breaks the CCM pull. Our input name follows the real table; flagged for an upstream
+# issue/PR (deferred pending sign-off, like the FRED-MD contribution).
+@step(name="ccm_links_clean", version=1, inputs=["ccmxpf_linkhist"], output="ccm_links_clean")
+def ccm_links_clean(
+    ccmxpf_linkhist: pd.DataFrame,
+    *,
+    link_types: tuple[str, ...] = ("LU", "LC"),
+    link_prims: tuple[str, ...] = ("P", "C"),
+) -> pd.DataFrame:
+    """Tidy CRSP-Compustat links: primary, reliable gvkey<->permno links with valid date windows.
+
+    Keeps ``linktype in link_types`` (LU/LC) and ``linkprim in link_prims`` (P/C), maps to
+    ``gvkey, permno, linkdt, linkenddt`` with an open link end filled to a sentinel far-future date.
+    """
+    df = ccmxpf_linkhist.copy()
+    df = df[df["linktype"].isin(link_types) & df["linkprim"].isin(link_prims)]
+    df["linkdt"] = pd.to_datetime(df["linkdt"])
+    df["linkenddt"] = pd.to_datetime(df["linkenddt"]).fillna(pd.Timestamp("2100-12-31"))
+    out = df.rename(columns={"lpermno": "permno"})[["gvkey", "permno", "linkdt", "linkenddt"]]
+    out = out.dropna(subset=["permno"]).astype({"permno": "int64"})
+    return out.sort_values(["gvkey", "linkdt"], kind="stable").reset_index(drop=True)
