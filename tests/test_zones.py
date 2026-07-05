@@ -136,6 +136,46 @@ def test_crsp_monthly_clean_filters_and_adjusts() -> None:
     assert jan2 == pytest.approx(5.0 * 2000 / 1000.0)
 
 
+def test_crsp_monthly_clean_missing_return_stays_nan() -> None:
+    # permno 2 Feb has a genuinely missing ret and NO delisting that month -> must stay NaN,
+    # not be fabricated as a flat 0.0 return.
+    msf, names, delist = _crsp_raw()
+    out = crsp_monthly_clean(msf, names, delist)
+    feb2 = out[(out["permno"] == 2) & (out["date"] == pd.Timestamp("2000-02-29"))]["ret"].iloc[0]
+    assert np.isnan(feb2)
+
+
+def test_crsp_monthly_clean_raises_on_overlapping_name_windows() -> None:
+    msf, _names, delist = _crsp_raw()
+    # two OVERLAPPING name windows for permno 1 -> a firm-month resolves to two name records
+    names = pd.DataFrame(
+        {
+            "permno": [1, 1, 2, 3],
+            "namedt": pd.to_datetime(["1990-01-01", "1995-01-01", "1990-01-01", "1990-01-01"]),
+            "nameendt": pd.to_datetime(["2010-12-31", "2010-12-31", "2010-12-31", "2010-12-31"]),
+            "shrcd": [11, 11, 11, 73],
+            "exchcd": [1, 1, 3, 1],
+        }
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        crsp_monthly_clean(msf, names, delist)
+
+
+def test_crsp_monthly_clean_raises_on_duplicate_delist() -> None:
+    msf, names, _delist = _crsp_raw()
+    # two delisting records land in the SAME firm-month -> the m:1 merge guard must raise
+    delist = pd.DataFrame(
+        {
+            "permno": [1, 1],
+            "date": pd.to_datetime(["2000-02-15", "2000-02-28"]),
+            "dlret": [-0.1, -0.2],
+            "dlstcd": [500, 500],
+        }
+    )
+    with pytest.raises(pd.errors.MergeError):
+        crsp_monthly_clean(msf, names, delist)
+
+
 def test_compustat_annual_clean_be_op_inv() -> None:
     funda = pd.DataFrame(
         {
@@ -154,12 +194,48 @@ def test_compustat_annual_clean_be_op_inv() -> None:
     )
     out = compustat_annual_clean(funda)
     assert set(out["gvkey"]) == {"A"}  # B (be<=0) dropped
+    assert "avail_date" in out.columns
     a2000 = out[out["datadate"] == pd.Timestamp("2000-12-31")].iloc[0]
     assert a2000["be"] == pytest.approx(100.0 + 10.0 - 0.0)  # seq + txditc - pref
     assert a2000["op"] == pytest.approx((200 - 120 - 20 - 5) / 110.0)
     assert np.isnan(a2000["inv"])  # first year: no prior assets
     a2001 = out[out["datadate"] == pd.Timestamp("2001-12-31")].iloc[0]
     assert a2001["inv"] == pytest.approx(550.0 / 500.0 - 1.0)  # asset growth
+    # no-look-ahead: annual fundamentals are only public after a reporting lag (default 6 months),
+    # so avail_date must sit a full lag after the fiscal-period end and never at datadate.
+    assert a2000["avail_date"] == pd.Timestamp("2001-06-30")  # 2000-12-31 + 6 month-ends
+    assert (out["avail_date"] >= out["datadate"] + pd.offsets.MonthEnd(6)).all()
+    assert (out["avail_date"] > out["datadate"]).all()
+
+
+def test_compustat_annual_clean_report_lag_is_a_recipe_param() -> None:
+    funda = pd.DataFrame(
+        {
+            "gvkey": ["A"],
+            "datadate": pd.to_datetime(["2000-12-31"]),
+            "seq": [100.0],
+            "txditc": [0.0],
+            "pstk": [0.0],
+            "revt": [50.0],
+            "cogs": [20.0],
+            "xsga": [5.0],
+            "xint": [1.0],
+            "at": [200.0],
+            "lt": [80.0],
+        }
+    )
+    # a wider lag pushes availability further out (12 months instead of the default 6)
+    wide = compustat_annual_clean(funda, report_lag_months=12)
+    assert wide["avail_date"].iloc[0] == pd.Timestamp("2001-12-31")
+    # the lag participates in the recipe hash, so it changes the table's data_vintage
+    h6 = run_step("compustat_annual_clean", {"funda": funda}, input_hashes={"funda": "sha256:r"})
+    h12 = run_step(
+        "compustat_annual_clean",
+        {"funda": funda},
+        params={"report_lag_months": 12},
+        input_hashes={"funda": "sha256:r"},
+    )
+    assert h6.recipe_hash != h12.recipe_hash
 
 
 def test_compustat_quarterly_clean_roe_and_availability() -> None:

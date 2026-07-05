@@ -41,6 +41,13 @@ def crsp_monthly_clean(
     (``permno, date, dlret, dlstcd``). Keeps ``shrcd in share_codes`` and ``exchcd in exchanges``
     (default common stock on NYSE/AMEX/NASDAQ), adjusts returns for delisting (missing perf-delist
     returns filled at -30%), and computes ``mktcap = |prc| * shrout`` (thousands -> $millions).
+
+    Merge cardinality is validated so a duplicated name/delist record raises instead of silently
+    duplicating a firm-month's return: the name-window join must resolve to at most one name record
+    per firm-month (overlapping ``msenames`` windows raise), and the delisting join is many-to-one
+    on ``(permno, date)``. A **genuinely missing** monthly ``ret`` (no delisting that month) is kept
+    as ``NaN`` rather than fabricated as a flat ``0.0`` — only a delisting month treats a missing
+    price return as ``0`` so the delisting return still compounds in (the standard CRSP convention).
     """
     df = msf.copy()
     df["date"] = pd.to_datetime(df["date"]) + pd.offsets.MonthEnd(0)
@@ -49,17 +56,35 @@ def crsp_monthly_clean(
     names["namedt"] = pd.to_datetime(names["namedt"])
     names["nameendt"] = pd.to_datetime(names["nameendt"]).fillna(pd.Timestamp("2100-12-31"))
     name_cols = ["permno", "namedt", "nameendt", "shrcd", "exchcd"]
+    # a permno legitimately has multiple name records (successive windows), so the join is m:m by
+    # construction; the window filter must then leave at most one row per firm-month. Overlapping
+    # windows would duplicate a return, so we guard the post-filter (permno, date) uniqueness.
     df = df.merge(names[name_cols], on="permno", how="left")
     df = df[(df["date"] >= df["namedt"]) & (df["date"] <= df["nameendt"])]
     df = df[df["shrcd"].isin(share_codes) & df["exchcd"].isin(exchanges)]
+    dup = df.duplicated(subset=["permno", "date"])
+    if dup.any():
+        n = int(dup.sum())
+        raise ValueError(
+            f"overlapping msenames windows produced {n} duplicate (permno, date) row(s); "
+            "a firm-month resolved to more than one name record"
+        )
 
     de = msedelist.copy()
     de["date"] = pd.to_datetime(de["date"]) + pd.offsets.MonthEnd(0)
-    df = df.merge(de[["permno", "date", "dlret", "dlstcd"]], on=["permno", "date"], how="left")
+    df = df.merge(
+        de[["permno", "date", "dlret", "dlstcd"]],
+        on=["permno", "date"],
+        how="left",
+        validate="m:1",  # at most one delisting record per firm-month
+    )
     perf = df["dlstcd"].isin(_PERF_DELIST) & df["dlret"].isna()
     df.loc[perf, "dlret"] = _PERF_DELIST_FILL
+    has_delist = df["dlret"].notna()  # a delisting return applies this firm-month
     dlret = df["dlret"].fillna(0.0)
-    df["ret"] = (1.0 + df["ret"].fillna(0.0)) * (1.0 + dlret) - 1.0
+    # keep a genuinely missing return NaN; only zero-fill the price return in a delisting month
+    ret = df["ret"].where(~(df["ret"].isna() & has_delist), 0.0)
+    df["ret"] = (1.0 + ret) * (1.0 + dlret) - 1.0
 
     df["mktcap"] = (df["prc"].abs() * df["shrout"]) / 1000.0  # shrout in thousands -> $millions
     out = df[["permno", "date", "ret", "mktcap", "exchcd", "shrcd"]].copy()
@@ -67,14 +92,34 @@ def crsp_monthly_clean(
     return out
 
 
-@step(name="compustat_annual_clean", version=1, inputs=["funda"], output="compustat_annual_clean")
-def compustat_annual_clean(funda: pd.DataFrame, *, min_book_equity: float = 0.0) -> pd.DataFrame:
+@step(name="compustat_annual_clean", version=2, inputs=["funda"], output="compustat_annual_clean")
+def compustat_annual_clean(
+    funda: pd.DataFrame,
+    *,
+    min_book_equity: float = 0.0,
+    report_lag_months: int = 6,
+) -> pd.DataFrame:
     """Tidy annual Compustat: book equity, operating profitability, and asset-growth investment.
 
     ``be`` = stockholders' equity (``seq``, else ``ceq+pstk``, else ``at-lt``) + deferred taxes
     (``txditc``) - preferred stock (``pstkrv``, else ``pstkl``, else ``pstk``); rows with
     ``be <= min_book_equity`` are dropped. ``op`` = (``revt`` - ``cogs`` - ``xsga`` - ``xint``)/be.
     ``inv`` = year-over-year growth in total assets (``at``), by ``gvkey``.
+
+    **Point-in-time availability.** Annual fundamentals are *not* public at the fiscal-period end
+    (``datadate``); the 10-K is filed months later. Joining a return panel at ``datadate`` would
+    look ahead. So this emits an **``avail_date`` = ``datadate`` + ``report_lag_months``** column
+    (month-end stamped) and downstream view builders join point-in-time on ``avail_date``, never on
+    ``datadate``. The default ``report_lag_months=6`` follows the Fama-French convention —
+    accounting data for a fiscal year ending in calendar year *t-1* is used from June of year *t*, a
+    conservative ~6-month minimum gap that holds even for a December fiscal-year end (the shortest
+    FF gap). It is
+    an explicit parameter so a study can widen the lag for robustness; because it participates in
+    the recipe hash, changing it changes the table's ``data_vintage``. (The sibling
+    ``compustat_quarterly_clean`` dates availability off the actual ``rdq`` announcement instead,
+    which is finer-grained; the annual file carries no announcement date, so a fixed lag is used.)
+
+    Output columns: ``gvkey, datadate, avail_date, be, op, inv, at``.
     """
     df = funda.copy()
     df["datadate"] = pd.to_datetime(df["datadate"]) + pd.offsets.MonthEnd(0)
@@ -93,7 +138,9 @@ def compustat_annual_clean(funda: pd.DataFrame, *, min_book_equity: float = 0.0)
 
     df = df.sort_values(["gvkey", "datadate"], kind="stable")
     df["inv"] = df.groupby("gvkey")["at"].pct_change()
-    out = df[["gvkey", "datadate", "be", "op", "inv", "at"]].reset_index(drop=True)
+    # public-availability date: fiscal-period end plus a conservative reporting lag (month-end).
+    df["avail_date"] = df["datadate"] + pd.offsets.MonthEnd(report_lag_months)
+    out = df[["gvkey", "datadate", "avail_date", "be", "op", "inv", "at"]].reset_index(drop=True)
     return out
 
 
