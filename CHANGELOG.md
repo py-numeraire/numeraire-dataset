@@ -8,7 +8,21 @@ Versions are tag-driven (`hatch-vcs`); the first tagged release will be `0.1.0`.
 
 ## [Unreleased]
 
-Everything below ships in the current tree and is slated for the first tagged release (`0.1.0`).
+## [0.1.1] - 2026-07-07
+
+Documentation refresh only — no functional changes.
+
+### Added
+
+- A Sphinx documentation site at <https://dataset.py-numeraire.org/>, with an intersphinx bridge
+  into numeraire so `{class}` references resolve onto the parent docs.
+
+### Changed
+
+- Refreshed the README with badges, an ecosystem cross-link, and a citation pointer; corrected
+  stale "numeraire is not on PyPI yet" comments in packaging metadata.
+
+## [0.1.0] - 2026-07-06
 
 ### Added
 
