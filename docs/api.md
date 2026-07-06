@@ -1,0 +1,37 @@
+# API reference
+
+The public surface: the tidyfinance-backed **sources** loaders, and the self-built **FRED-MD
+builder**.
+
+## Sources
+
+```{eval-rst}
+.. currentmodule:: numeraire_dataset
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   load_ff_factors
+   load_goyal_welch
+   load_gw_view
+   to_timeseries_view
+   data_vintage
+```
+
+## Builders — FRED-MD
+
+```{eval-rst}
+.. currentmodule:: numeraire_dataset.builders.fredmd
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   download
+   download_archive
+   read_vintage
+   apply_tcode
+   build_table
+   build_from_dir
+```

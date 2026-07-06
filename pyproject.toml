@@ -38,20 +38,28 @@ dependencies = [
 # WRDS-sourced builders (factor panels) bring their own heavy deps; public builders need none.
 wrds = ["wrds>=3.2"]
 # The tidyfinance loaders return tidy frames with no numeraire dependency; install this extra to also
-# get the point-in-time TimeSeriesView helper (numeraire is not on PyPI yet — see [tool.uv.sources]).
+# get the point-in-time TimeSeriesView helper (the optional numeraire bridge).
 numeraire = ["numeraire>=0.2,<0.3"]
 dev = [
   "pytest>=8.0", "pytest-cov>=5.0",
   "ruff>=0.6", "basedpyright>=1.18", "pandas-stubs>=2.0",
   "numeraire>=0.2,<0.3",  # exercise the view helper in tests
 ]
+docs = [
+  "sphinx>=7.3",
+  "pydata-sphinx-theme>=0.15",
+  "myst-parser>=3.0",
+  "sphinx-design>=0.6",
+  "numeraire>=0.2,<0.3",
+]
 
-# numeraire is not on PyPI yet — resolve it from the sibling checkout for local dev.
+# Local development resolves numeraire from the sibling checkout (overriding the PyPI dependency).
 [tool.uv.sources]
 numeraire = { path = "../numeraire", editable = true }
 
 [project.urls]
 Homepage = "https://github.com/py-numeraire/numeraire-dataset"
+Documentation = "https://dataset.py-numeraire.org/"
 Repository = "https://github.com/py-numeraire/numeraire-dataset"
 Issues = "https://github.com/py-numeraire/numeraire-dataset/issues"
 Changelog = "https://github.com/py-numeraire/numeraire-dataset/blob/main/CHANGELOG.md"
