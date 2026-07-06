@@ -9,7 +9,7 @@ Open, reproducible **data loaders + builders** for
 [`numeraire`](https://github.com/py-numeraire/numeraire). This package ships **code, not data**: it
 fetches public (and, with your own WRDS credentials, licensed) sources and cleans them into tidy,
 **point-in-time** tables that `numeraire` consumes. Part of the
-[numeraire ecosystem](https://py-numeraire.org/ecosystem.html).
+[numeraire ecosystem](https://numeraire.py-numeraire.org/ecosystem.html).
 
 ## Install
 
