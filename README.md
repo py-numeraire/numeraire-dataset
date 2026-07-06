@@ -1,9 +1,15 @@
 # numeraire-dataset
 
+[![PyPI](https://img.shields.io/pypi/v/numeraire-dataset.svg)](https://pypi.org/project/numeraire-dataset/)
+[![Python versions](https://img.shields.io/pypi/pyversions/numeraire-dataset.svg)](https://pypi.org/project/numeraire-dataset/)
+[![CI](https://github.com/py-numeraire/numeraire-dataset/actions/workflows/ci.yml/badge.svg)](https://github.com/py-numeraire/numeraire-dataset/actions/workflows/ci.yml)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
+
 Open, reproducible **data loaders + builders** for
 [`numeraire`](https://github.com/py-numeraire/numeraire). This package ships **code, not data**: it
 fetches public (and, with your own WRDS credentials, licensed) sources and cleans them into tidy,
-**point-in-time** tables that `numeraire` consumes.
+**point-in-time** tables that `numeraire` consumes. Part of the
+[numeraire ecosystem](https://py-numeraire.org/ecosystem.html).
 
 ## Install
 
@@ -79,5 +85,10 @@ optional bridge into a `numeraire` view plus a `data_vintage` stamp, and only im
 lazily (install the `[numeraire]` extra). A frame loader is therefore a strict subset of the
 work a view helper does — the names differ because their return contracts and dependency footprints
 differ, and both are kept rather than collapsed into one signature.
+
+## Citation
+
+`numeraire-dataset` is a companion to `numeraire`. If you use the ecosystem in your research, please
+cite `numeraire` — see [How to cite](https://github.com/py-numeraire/numeraire#how-to-cite).
 
 License: **BSD-3-Clause** (code). Source datasets keep their own terms — see each builder's docstring.
