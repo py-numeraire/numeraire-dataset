@@ -4,7 +4,7 @@ title: numeraire-dataset
 
 # numeraire-dataset
 
-Open, reproducible **data loaders and builders** for the [numeraire](https://py-numeraire.org/)
+Open, reproducible **data loaders and builders** for the [numeraire](https://numeraire.py-numeraire.org/)
 research framework. This package ships **code, not data**: it fetches public (and, with your own
 credentials, licensed) sources and cleans them into tidy, **point-in-time** tables the framework
 consumes — so the cleaning is auditable and re-runnable, and no licensed data is ever redistributed
