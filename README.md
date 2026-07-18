@@ -75,6 +75,7 @@ from numeraire_dataset import (
     load_gw_view,
     load_hxz_q4_factors,
     load_hxz_q_factor_legs,
+    load_hkm_paper_data,
     load_aqr_bab_original,
     load_daniel_moskowitz_momentum,
     load_pastor_stambaugh_historical_beta_portfolios,
@@ -94,6 +95,9 @@ bab_original = load_aqr_bab_original("/path/to/Betting-Against-Beta-Equity-Facto
 dm_momentum = load_daniel_moskowitz_momentum(
     "/path/to/DM_data_2014_02.tar.gz", contract=contract
 )
+# Fixed official HKM paper archive: downloads only to memory, or pass path="/local/archive.zip".
+hkm = load_hkm_paper_data(frequency="quarterly")
+hkm_bonds = hkm.complete_case("us_bonds")
 # `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported
 # at monthly and daily frequencies.
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
@@ -110,9 +114,10 @@ table = fredmd.build_table(paths, transform=True)   # tidy [reference, vintage, 
 
 The split is intentional, not an oversight. **Frame loaders** (`load_ff_factors`,
 `load_ff_momentum`, `load_ff_portfolios`, `load_goyal_welch`, the HXZ loaders, and the
-Pastor--Stambaugh loaders)
-return plain tidy `pandas` frames and
-carry **no `numeraire` dependency**, so they are usable on their own. The **`*_view` helpers**
+Pastor--Stambaugh, Daniel--Moskowitz, and HKM loaders)
+return plain tidy `pandas` frames and carry **no `numeraire` dependency**, so they are usable on
+their own. HKM groups its three related frames in a frozen result object; it still has no view or
+`numeraire` dependency. The **`*_view` helpers**
 (`load_ff_portfolio_view`, `load_gw_view`, `zones.view`) add the
 optional bridge into a `numeraire` view plus a `data_vintage` stamp, and only import `numeraire`
 lazily (install the `[numeraire]` extra). A frame loader is therefore a strict subset of the
@@ -187,6 +192,27 @@ market-state inputs used by the dynamic strategy. A paper reproduction must inde
 and version monthly market **total** returns for the bear-state signal, daily market **excess**
 returns for market variance, and the relevant risk-free series. The loader does not relabel one as
 another or imply that the archive alone supports the dynamic-strategy tables.
+
+`load_hkm_paper_data(frequency="quarterly" | "monthly", path=None)` is the fixed-release loader for
+the original 1970Q1--2012Q4 He--Kelly--Manela cross-sectional files. With no path it downloads the
+one [official author ZIP](https://asaf.manela.org/data/) to memory; an explicit local path must have
+the identical frozen SHA-256. All seven root-level members, five CSV schemas/calendars, ZIP sizes,
+compression ratios, duplicate names, and paths are validated without extracting or executing the
+bundled Julia file. The updated 2000--2018 daily and 1970--2018 monthly/quarterly factor-only files
+are validated but intentionally not exposed, so they cannot silently extend the paper sample.
+
+The result separates decimal `factors`, the unbalanced 124-column `excess_returns` panel, and
+`asset_metadata`. Source `mkt_rf`/`rf` become `mkt_excess`/`risk_free`; each test asset is converted
+from the author's total/net return to excess return by subtracting same-period RF. The redundant
+`All_01`--`All_124` block must duplicate the seven named asset classes cell-for-cell and is omitted
+after validation. `complete_case(asset_class)` aligns one class only; it never drops dates because
+another class starts later.
+
+The author's page permits the data and code to be used free of charge for non-commercial purposes
+and provides them as-is, but gives no general redistribution grant. Several test assets come from
+third-party sources cited in the paper. The archive, CSVs, README, and Julia code are never bundled,
+cached, or rehosted; path-free provenance records their official identity and
+`redistributable=false`.
 
 ### Large WRDS security panels
 

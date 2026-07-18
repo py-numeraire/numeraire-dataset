@@ -3,8 +3,9 @@
 tidyfinance (MIT) is the primary backend: Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP.
 Narrow direct-source adapters cover files whose exact author bytes matter for a reproduction:
 the U.S. daily momentum factor, the frozen Global-q HXZ release, the paired Pastor--Stambaugh
-liquidity releases, and caller-supplied AQR and Daniel--Moskowitz carriers. Downloading adapters use
-memory only; path-only adapters never download or persist source bytes. All record content digests.
+liquidity releases, the frozen HKM paper archive, and caller-supplied AQR and Daniel--Moskowitz
+carriers. Downloading adapters use memory only; path-only adapters never download or persist source
+bytes. All record content digests.
 These loaders return **tidy frames** (the package convention — see
 :mod:`numeraire_dataset.builders` for the vintage-aware FRED-MD builder that tidyfinance does not
 cover). Strict source frames attach inspectable provenance; view helpers return their
@@ -31,6 +32,7 @@ from numeraire_dataset import (
     _aqr_bab,
     _daniel_moskowitz,
     _global_q,
+    _hkm,
     _ken_french,
     _pastor_stambaugh,
 )
@@ -56,6 +58,15 @@ DANIEL_MOSKOWITZ_MONTHLY_TOTAL_MEMBER = _daniel_moskowitz.DANIEL_MOSKOWITZ_MONTH
 DanielMoskowitzMemberContract = _daniel_moskowitz.DanielMoskowitzMemberContract
 DanielMoskowitzArchiveContract = _daniel_moskowitz.DanielMoskowitzArchiveContract
 DanielMoskowitzMomentumData = _daniel_moskowitz.DanielMoskowitzMomentumData
+HKM_DATA_PAGE = _hkm.HKM_DATA_PAGE
+HKM_ARCHIVE_URL = _hkm.HKM_ARCHIVE_URL
+HKM_ARCHIVE_SHA256 = _hkm.HKM_ARCHIVE_SHA256
+HKM_ARCHIVE_MEMBERS = _hkm.HKM_ARCHIVE_MEMBERS
+HKM_ASSET_CLASSES = _hkm.HKM_ASSET_CLASSES
+HKMFrequency = _hkm.HKMFrequency
+HKMAssetClass = _hkm.HKMAssetClass
+HKMPaperData = _hkm.HKMPaperData
+HKMAssetClassData = _hkm.HKMAssetClassData
 
 _PROVENANCE_ATTR = "numeraire_dataset:provenance"
 
@@ -555,6 +566,57 @@ def load_daniel_moskowitz_momentum(
     return DanielMoskowitzMomentumData(
         daily=_stamp_provenance(parsed.daily, daily_provenance),
         monthly=_stamp_provenance(parsed.monthly, monthly_provenance),
+    )
+
+
+def load_hkm_paper_data(
+    *,
+    frequency: HKMFrequency = "quarterly",
+    path: str | Path | None = None,
+    timeout: float = 30.0,
+) -> HKMPaperData:
+    """Load the fixed He--Kelly--Manela paper factors and 124 test assets.
+
+    With ``path=None``, the one official author ZIP is downloaded into memory. Passing ``path``
+    instead reads a caller-supplied local ``.zip`` through a POSIX ``dir_fd``/``O_NOFOLLOW``
+    traversal that fails closed on unsupported platforms. Both routes require the frozen official
+    archive SHA-256 before parsing. No ZIP, CSV, README, or bundled Julia bytes are extracted,
+    copied, cached, executed, or persisted.
+
+    Only the original-paper quarterly or monthly test-asset file is exposed. The archive's updated
+    daily/monthly/quarterly factor-only files are schema/calendar validated but deliberately have no
+    public selection route, preventing their 2013--2018 extension from being mixed into the paper's
+    1970Q1--2012Q4 cross-sectional sample.
+
+    ``factors`` uses decimal units and canonical ``mkt_excess`` / ``risk_free`` labels.
+    ``excess_returns`` contains the 124 distinct official assets after subtracting same-period RF;
+    its cross-class missingness is preserved. The redundant source ``All_01``--``All_124`` block
+    must exactly duplicate those assets cell-for-cell and is then omitted. ``asset_metadata`` maps
+    every asset to its class, within-class position, and duplicate ``All`` source column.
+    :meth:`HKMPaperData.complete_case` performs complete-case selection within one asset class,
+    never across the unbalanced 124-asset panel.
+
+    All three frames carry path-free :func:`frame_provenance` with archive/member hashes, recipe,
+    rows, units, source mode, and ``redistributable=false``. The author's page permits free
+    non-commercial use and provides the files as-is, but states no general redistribution grant;
+    the test assets also retain their original third-party source obligations.
+    """
+    parsed, provenance = _hkm.load_paper_data(
+        frequency=frequency,
+        path=path,
+        timeout=timeout,
+    )
+    return HKMPaperData(
+        frequency=parsed.frequency,
+        factors=_stamp_provenance(parsed.factors, {**provenance, "frame_role": "factors"}),
+        excess_returns=_stamp_provenance(
+            parsed.excess_returns,
+            {**provenance, "frame_role": "excess_returns"},
+        ),
+        asset_metadata=_stamp_provenance(
+            parsed.asset_metadata,
+            {**provenance, "frame_role": "asset_metadata"},
+        ),
     )
 
 

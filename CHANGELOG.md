@@ -10,6 +10,16 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Added
 
+- A fixed-release, clean-room He--Kelly--Manela paper-data loader for the official 1970Q1--2012Q4
+  quarterly/monthly factors and 124 cross-asset test portfolios. It supports memory-only official
+  download or a byte-identical explicit local path, pins archive SHA-256, validates the exact
+  seven-member ZIP plus every CSV schema/calendar, and never executes or persists the bundled Julia
+  code. Canonical frames expose decimal factors, same-period-RF-subtracted excess returns, class
+  metadata, and class-local complete cases while preserving the combined unbalanced panel. The
+  redundant `All_01`--`All_124` block must duplicate the named assets cell-for-cell. Updated
+  factor-only files are validated but not exposed. Path-free provenance records the author's
+  non-commercial/as-is terms, third-party-source caveat, and `redistributable=false`; build
+  exclusions and distribution canaries reject ZIP, CSV, and Julia carriers.
 - A strict path-only, never-download loader for a caller-obtained Daniel--Moskowitz momentum
   archive. It validates the exact documented 12-member regular-file allowlist entirely in memory,
   rejects paths/links/duplicates and unsafe size/compression/text-object envelopes, and requires a

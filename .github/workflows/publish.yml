@@ -47,6 +47,10 @@ jobs:
           touch DM_data_2014_02.tar.gz d_m_pt_tot.txt m_m_pt_tot.txt
           touch src/numeraire_dataset/DM_data_2014_02.tar.gz
           touch src/numeraire_dataset/d_m_pt_tot.txt src/numeraire_dataset/m_m_pt_tot.txt
+          touch He_Kelly_Manela_Factors.zip He_Kelly_Manela_Factors_And_Test_Assets.csv
+          touch He_Kelly_Manela_XS_Tests.jl src/numeraire_dataset/He_Kelly_Manela_Factors.zip
+          touch src/numeraire_dataset/He_Kelly_Manela_Factors_And_Test_Assets.csv
+          touch src/numeraire_dataset/He_Kelly_Manela_XS_Tests.jl
           touch q5_factors_monthly_2024.csv benportf_me_ia_roe_monthly_2024.csv
           uv build
       - name: Check distributions

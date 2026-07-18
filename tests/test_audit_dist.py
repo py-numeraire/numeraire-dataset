@@ -56,3 +56,21 @@ def test_audit_rejects_daniel_moskowitz_archives_and_member_basenames(name: str)
 def test_audit_rejects_every_documented_daniel_moskowitz_member() -> None:
     audit = _audit_module()
     assert all(audit._is_forbidden(name) for name in DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "He_Kelly_Manela_Factors.zip",
+        "nested/renamed-official-carrier.ZIP",
+        "He_Kelly_Manela_Factors_And_Test_Assets.csv",
+        "nested/HE_KELLY_MANELA_FACTORS_AND_TEST_ASSETS_MONTHLY.CSV",
+        "He_Kelly_Manela_Factors_daily.csv",
+        "He_Kelly_Manela_Factors_monthly.csv",
+        "He_Kelly_Manela_Factors_quarterly.csv",
+        "He_Kelly_Manela_XS_Tests.jl",
+    ],
+)
+def test_audit_rejects_hkm_archive_data_and_code_carriers(name: str) -> None:
+    audit = _audit_module()
+    assert audit._is_forbidden(name) is True

@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 
 _CACHE_PARTS = frozenset({".cache", ".pytest_cache", ".ruff_cache", "__pycache__"})
 _RESTRICTED_SPREADSHEET_SUFFIXES = (".xls", ".xlsx", ".xlsm")
-_RESTRICTED_ARCHIVE_SUFFIXES = (".tar.gz",)
+_RESTRICTED_ARCHIVE_SUFFIXES = (".tar.gz", ".zip")
 _NONREDISTRIBUTABLE_BASENAMES = frozenset(
     {
         "d_m_pt_ind.txt",
@@ -20,6 +20,12 @@ _NONREDISTRIBUTABLE_BASENAMES = frozenset(
         "d_m_pt_nyse_tot.txt",
         "d_m_pt_res.txt",
         "d_m_pt_tot.txt",
+        "he_kelly_manela_factors_and_test_assets.csv",
+        "he_kelly_manela_factors_and_test_assets_monthly.csv",
+        "he_kelly_manela_factors_daily.csv",
+        "he_kelly_manela_factors_monthly.csv",
+        "he_kelly_manela_factors_quarterly.csv",
+        "he_kelly_manela_xs_tests.jl",
         "m_m_pt_ind.txt",
         "m_m_pt_nyse_ind.txt",
         "m_m_pt_nyse_res.txt",

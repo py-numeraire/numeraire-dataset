@@ -22,6 +22,7 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    load_pastor_stambaugh_historical_beta_portfolios
    load_aqr_bab_original
    load_daniel_moskowitz_momentum
+   load_hkm_paper_data
    load_goyal_welch
    load_gw_view
    to_multiasset_view
@@ -38,6 +39,15 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    DanielMoskowitzMemberContract
    DanielMoskowitzArchiveContract
    DanielMoskowitzMomentumData
+   HKMPaperData
+   HKMAssetClassData
+   HKMFrequency
+   HKMAssetClass
+   HKM_ARCHIVE_URL
+   HKM_ARCHIVE_SHA256
+   HKM_ARCHIVE_MEMBERS
+   HKM_ASSET_CLASSES
+   HKM_DATA_PAGE
    DANIEL_MOSKOWITZ_ARCHIVE_FILENAME
    DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS
    DANIEL_MOSKOWITZ_DAILY_TOTAL_MEMBER

@@ -148,12 +148,46 @@ The archive does not contain the dynamic strategy's market-state inputs. Source 
 own provenance. In particular, do not use excess returns for the 24-month bear signal or total
 returns for the 126-session market-variance input.
 
+### He--Kelly--Manela fixed paper archive
+
+`load_hkm_paper_data(frequency="quarterly" | "monthly", path=None)` validates the frozen official
+He--Kelly--Manela archive before returning the original 1970Q1--2012Q4 test-asset sample. The
+default route downloads the one official URL into memory; `path=` instead requires a byte-identical
+local ZIP and uses POSIX `dir_fd`/`O_NOFOLLOW` traversal. Unsupported local-file platforms fail
+closed. Neither route extracts, caches, copies, executes, or persists a member.
+
+The ZIP must contain exactly its seven documented root-level regular members. Duplicate or unsafe
+paths, links, encryption, hidden ZIP metadata, unsupported compression, size/ratio violations, and
+schema/calendar drift are rejected. The three updated factor-only files are validated as part of
+the envelope but have no public selection route: the paper test-assets API cannot silently expand
+through their 2018 endpoint or switch to daily data.
+
+`HKMPaperData` contains:
+
+- `factors`: decimal paper factors, with `mkt_rf` and `rf` canonically named `mkt_excess` and
+  `risk_free`;
+- `excess_returns`: 124 distinct paper assets in seven classes, each source total/net return minus
+  same-period RF, retaining every source missing value;
+- `asset_metadata`: asset, class, within-class position, and its redundant source `All_*` column.
+
+The source `All_01`--`All_124` cells must exactly duplicate the seven named class blocks. They are
+validated but not returned as another 124 assets. `data.complete_case("us_bonds")` selects dates
+where all U.S. bond assets and factors exist; another class's shorter history has no effect.
+
+All three frames support `frame_provenance` and record the fixed archive/member hashes, rows, unit
+conversion, class contract, source mode, and a path-free vintage. The author permits free
+non-commercial use and supplies the archive as-is, without a general redistribution grant; the
+paper's third-party test-asset citations still apply. Provenance therefore says
+`redistributable=false`, and package distributions exclude the ZIP, CSV, and Julia carriers.
+
 ### Frame loaders vs. view helpers
 
 The split is intentional. **Frame loaders** (`load_ff_factors`, `load_ff_momentum`,
 `load_ff_portfolios`, `load_goyal_welch`, the HXZ loaders, the Pastor--Stambaugh loaders, and the
-Daniel--Moskowitz archive loader) return plain tidy frames and carry **no numeraire dependency**,
-so they are usable on their own. The **view helpers** (`load_ff_portfolio_view`,
+Daniel--Moskowitz and HKM archive loaders) return plain tidy frames and carry **no numeraire
+dependency**,
+so they are usable on their own. HKM groups three frames in a frozen result object but still has no
+view or numeraire dependency. The **view helpers** (`load_ff_portfolio_view`,
 `load_gw_view`, `to_multiasset_view`, `to_timeseries_view`) add the optional bridge into a numeraire
 {class}`~numeraire.core.data.TimeSeriesView` plus a `data_vintage` stamp, importing numeraire lazily
 (install the `[numeraire]` extra):

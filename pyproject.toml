@@ -76,7 +76,10 @@ source = "vcs"
 packages = ["src/numeraire_dataset"]
 exclude = [
   "**/*.tar.gz",
+  "**/*.zip",
   "**/d_m_pt_*.txt",
+  "**/He_Kelly_Manela_Factors*.csv",
+  "**/*.jl",
   "**/m_m_pt_*.txt",
 ]
 
@@ -94,7 +97,10 @@ exclude = [
   "**/*.xlsx",
   "**/*.xlsm",
   "**/*.tar.gz",
+  "**/*.zip",
   "**/d_m_pt_*.txt",
+  "**/He_Kelly_Manela_Factors*.csv",
+  "**/*.jl",
   "**/m_m_pt_*.txt",
   "**/q5_factors_monthly_2024.csv",
   "**/benportf_me_ia_roe_monthly_2024.csv",
