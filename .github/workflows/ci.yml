@@ -11,8 +11,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      # numeraire is not on PyPI yet; the local uv source ([tool.uv.sources]) pins the sibling
-      # checkout at ../numeraire, so provide both repos side by side exactly as they sit locally.
+      # The local uv source deliberately exercises compatibility against numeraire's current main
+      # checkout at ../numeraire, so provide both repositories side by side as they sit locally.
       - name: Check out numeraire-dataset
         uses: actions/checkout@v4
         with:
@@ -39,6 +39,14 @@ jobs:
       - name: Tests
         working-directory: numeraire-dataset
         run: uv run pytest
-      - name: Build
+      - name: Build and audit distributions
         working-directory: numeraire-dataset
-        run: uv build
+        run: |
+          # A clean checkout has no ignored Sphinx/cache/raw output. Seed canaries so removing a
+          # Hatch exclusion makes this job fail instead of letting the audit pass vacuously.
+          mkdir -p docs/_build docs/generated .cache raw/source/vintage
+          touch docs/_build/archive-exclude-canary docs/generated/archive-exclude-canary
+          touch .cache/archive-exclude-canary raw/source/vintage/_meta.json
+          touch raw/source/vintage/data.parquet
+          uv build
+          uv run --no-project python scripts/audit_dist.py dist/*

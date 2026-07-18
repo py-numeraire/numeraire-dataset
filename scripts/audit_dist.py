@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Fail closed when a distribution contains generated caches or raw data artifacts."""
+
+from __future__ import annotations
+
+import sys
+import tarfile
+import zipfile
+from itertools import pairwise
+from pathlib import Path, PurePosixPath
+
+_CACHE_PARTS = frozenset({".cache", ".pytest_cache", ".ruff_cache", "__pycache__"})
+
+
+def _archive_members(archive: Path) -> list[str]:
+    if archive.suffix == ".whl":
+        with zipfile.ZipFile(archive) as wheel:
+            return wheel.namelist()
+    if archive.name.endswith(".tar.gz"):
+        with tarfile.open(archive, "r:gz") as sdist:
+            return [member.name for member in sdist.getmembers()]
+    raise ValueError(f"unsupported distribution archive {archive}")
+
+
+def _is_forbidden(name: str) -> bool:
+    parts = PurePosixPath(name).parts
+    pairs = set(pairwise(parts))
+    return (
+        ("docs", "_build") in pairs
+        or ("docs", "generated") in pairs
+        or bool(_CACHE_PARTS.intersection(parts))
+        or (bool(parts) and (parts[-1] == "_meta.json" or parts[-1].endswith(".parquet")))
+    )
+
+
+def main(arguments: list[str]) -> int:
+    archives = [Path(argument) for argument in arguments]
+    if not archives:
+        raise SystemExit("usage: audit_dist.py DIST_ARCHIVE [DIST_ARCHIVE ...]")
+    suffixes = {"wheel": False, "sdist": False}
+    forbidden: list[str] = []
+    member_count = 0
+    for archive in archives:
+        if not archive.is_file():
+            raise SystemExit(f"distribution archive does not exist: {archive}")
+        suffixes["wheel" if archive.suffix == ".whl" else "sdist"] = True
+        members = _archive_members(archive)
+        member_count += len(members)
+        forbidden.extend(f"{archive.name}:{name}" for name in members if _is_forbidden(name))
+    if not all(suffixes.values()):
+        raise SystemExit("distribution audit requires both a wheel and an sdist")
+    if forbidden:
+        raise SystemExit(f"forbidden generated/raw artifacts in distribution: {forbidden}")
+    print(f"distribution-audit-ok archives={len(archives)} members={member_count}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

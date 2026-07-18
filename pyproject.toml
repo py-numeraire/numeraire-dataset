@@ -70,6 +70,18 @@ source = "vcs"
 [tool.hatch.build.targets.wheel]
 packages = ["src/numeraire_dataset"]
 
+[tool.hatch.build.targets.sdist]
+# Hatch does not consult docs/.gitignore when building from a working tree. Never package local
+# Sphinx output, doctrees, or downloaded intersphinx inventories after a documentation build.
+exclude = [
+  "/docs/_build",
+  "/docs/generated",
+  "/.cache",
+  "/raw",
+  "**/*.parquet",
+  "**/_meta.json",
+]
+
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]

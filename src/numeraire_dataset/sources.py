@@ -11,9 +11,9 @@ cover). Portfolio frames attach inspectable source provenance; their view helper
 turn frames into numeraire point-in-time views; they import ``numeraire`` lazily, so the frame
 loaders stay numeraire-independent.
 
-For a *golden reproduction*, pin a fixture instead of a live pull — tidyfinance fetches the current
-release, which drifts, and the live predictor sets differ slightly from any one paper's (e.g.
-Goyal-Welch has no ``dfr``). Pin the ``tidyfinance`` version so a pull is reproducible.
+For an exact reference reproduction, pin a fixture instead of a live pull — tidyfinance fetches the
+current release, which drifts, and the live predictor sets differ slightly from any one paper's
+(e.g. Goyal-Welch has no ``dfr``). Pin the ``tidyfinance`` version so a pull is reproducible.
 """
 
 from __future__ import annotations

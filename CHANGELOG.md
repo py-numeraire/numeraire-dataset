@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-Versions are tag-driven (`hatch-vcs`); the first tagged release will be `0.1.0`.
+Versions are tag-driven (`hatch-vcs`); see the dated release entries below for published versions.
 
 ## [Unreleased]
 
@@ -18,12 +18,75 @@ Versions are tag-driven (`hatch-vcs`); the first tagged release will be `0.1.0`.
   records its URL, HTTP source timestamp, content SHA-256, and parse recipe. No raw download is
   persisted. `frame_provenance` / `frame_data_vintage` expose that metadata, and the view bridge
   preserves it.
+- A method-neutral `compustat_annual_formation_clean` step that preserves raw gross-profit inputs
+  and makes records ending in calendar year *t* eligible at the June *t+1* formation date. It
+  deterministically resolves multiple fiscal ends within a firm/calendar year and rejects
+  conflicting duplicate selected records.
+
+### Changed
+
+- **Breaking pre-1.0 provenance migration:** `recipe_hash(..., input_hashes=...)` now requires a
+  `{role: hash}` mapping instead of the legacy bare hash list, and `DataLock.add_clean(..., inputs=)`
+  likewise requires `{role: artifact_label}`. `Built` now carries canonical recipe metadata and
+  registered step identity and should be obtained from `run_step`, not constructed directly. Lock
+  format version 1 is not reinterpreted as version 2; rebuild clean artifacts into a new lock. This
+  change must ship in the next minor release rather than a patch release.
 
 ### Fixed
 
 - Annual Compustat investment growth now preserves missing total assets instead of implicitly
-  forward-filling them. A missing observation leaves both adjacent growth rates missing, and the
-  clean-step version is bumped so prior cached recipes cannot be mistaken for the corrected output.
+  forward-filling them. Growth is computed on the complete firm history before book-equity
+  filtering, so even a missing-asset row later removed from output leaves both adjacent growth
+  rates missing. The clean-step version is bumped so prior cached recipes cannot be mistaken for
+  the corrected output.
+- CRSP cleaning now retains delist-only terminal months through an outer stock/delist merge,
+  exposes `is_terminal` plus the applied delisting fields, preserves optional `permco`/`siccd`, and
+  leaves market capitalization missing when the terminal row has no price observation.
+- Corrected the annual Compustat documentation: `datadate + report_lag_months` is a fixed-lag
+  heuristic retained for compatibility, not the Fama--French following-June formation rule.
+- Raw WRDS cache reads now verify the sidecar identity, query hash, row count, and content digest
+  before reusing a same-source/same-vintage parquet. Query hashes and the sidecar's actual PIT
+  status are chained into `data.lock.json` **and the downstream clean recipe hash**, together with
+  the content-digest contract version; relabeling identical bytes from snapshot to vintage therefore
+  moves the clean `data_vintage`. Callers must choose a new vintage because an existing raw cache is
+  never overwritten in place. Query identity hashes exact SQL text; generic whitespace normalization
+  is intentionally avoided because it can collapse distinct string literals.
+- Raw cache publication now stages parquet and metadata together and atomically renames the
+  complete directory into place. A failed first write cannot poison an immutable vintage, and a
+  legacy directory containing only one of the two known artifacts is safely rebuilt. Every read
+  surface, including `read_raw`, `pull_raw`, and `pull_standard`, uses the same validation path.
+  An OS-released writer lock serializes concurrent first pulls, avoiding duplicate licensed SQL and
+  full-frame memory/disk work; a subsequent pull removes abandoned staging data after a crash.
+  Dedicated lock/staging namespaces reject symlinked components before creation or cleanup, so an
+  internal cache link cannot redirect file operations outside the configured data home.
+- Frame content digests now pin semantic schema as well as values: extension dtypes, categorical
+  levels/order, timezone, object-scalar type/missing-sentinel identity, and column/index metadata
+  participate in the hash. Raw sidecars and raw/clean lock entries record content-digest contract
+  version 2; caches from the older value-only contract must use a new vintage rather than being
+  silently reinterpreted.
+- Raw cache source and vintage labels must be single path components, preventing a malformed label
+  from escaping the configured data home during cache publication or incomplete-cache cleanup;
+  `@` and `#` are reserved for unambiguous lock and chaining identities.
+- Source distributions explicitly exclude local Sphinx build and generated-API output, and CI inspects archive
+  members so generated HTML/doctrees, cache files, parquet, and raw metadata cannot be packaged.
+  The release workflow runs the same shared archive audit, with exclusion canaries, before upload.
+- Recipe-hash contract version 2 binds each input role to its upstream hash, preventing exchanged
+  inputs to a non-commutative step from producing the same provenance stamp. `run_step` now falls
+  back to each missing input's semantic content digest instead of its name, so default and partial
+  `input_hashes` mappings remain sensitive to the actual data. Parameters use a recursive,
+  type-tagged canonical form and are frozen before the step runs, distinguishing values such as a
+  list/tuple or timestamp/string while rejecting opaque state instead of silently stringifying it.
+  Nested mapping order is retained, custom containers and pandas scalar subclasses fail closed,
+  custom NumPy scalars and opaque timezone objects fail closed, and registered steps must name
+  parameters explicitly rather than accept variadic `**kwargs`. Unknown frame and input-hash roles
+  now fail closed, preventing a misspelled pinned role from silently taking the digest fallback.
+  Existing clean recipe hashes move intentionally. Lock format version 2 records canonical explicit
+  parameter overrides plus each role's artifact label and chained hash; defaults remain defined by
+  the recorded step name/version in pinned package code.
+- Clean-lock insertion revalidates a built frame's semantic content digest, rejecting outputs or
+  digest metadata mutated after `run_step`. CRSP delisting returns are normalized with explicit
+  numeric conversion, as are optional firm/industry identifiers before name-history filling,
+  avoiding pandas' deprecated object-downcast behavior for valid empty or object-typed pulls.
 
 ## [0.1.1] - 2026-07-07
 

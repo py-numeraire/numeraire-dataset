@@ -1,8 +1,9 @@
 # User guide
 
 The package has two layers: **sources** (tidyfinance-primary loaders for standard data) and
-**builders** (self-built ETL for what tidyfinance does not cover). Golden reproductions keep their
-own pinned fixtures; the loaders here are for convenience, exploration, and building those fixtures.
+**builders** (self-built ETL for what tidyfinance does not cover). Reference reproductions keep
+their own pinned fixtures; the loaders here are for convenience, exploration, and building those
+fixtures.
 
 ## Sources
 
@@ -81,5 +82,26 @@ surface (`download`, `download_archive`, `read_vintage`, `apply_tcode`, `build_t
 
 For subscription panels (CRSP / Compustat, via your own WRDS account), the package uses a three-zone
 **raw → clean → view** lifecycle that pins preprocessing as tightly as the model, so a result's
-`data_vintage` traces back to exact bytes and an exact transform recipe. The design is described in
-{doc}`data-zones-design`.
+`data_vintage` traces back to the exact normalized rows/schema/query and transform recipe. The
+design is described in {doc}`data-zones-design`.
+
+Annual Compustat exposes two intentionally different clean contracts. `compustat_annual_clean`
+retains its configurable `datadate + report_lag_months` heuristic for compatibility.
+`compustat_annual_formation_clean` instead preserves the raw `revt`, `cogs`, `at`, `gp`, `fyear`,
+`fyr`, and `sic` fields and stamps every fiscal year ending in calendar year *t* with a June 30,
+*t+1* `formation_date`. It does not fill missing cost of goods sold, filter on book equity, or
+construct a method-specific profitability signal.
+
+The CRSP clean table retains stock months and delist-only terminal months. `is_terminal`, `dlret`,
+and `dlstcd` make the terminal-return convention visible; a delist-only row keeps missing market
+capitalization instead of inventing a price or share count.
+
+Raw WRDS vintages are immutable only after parquet and `_meta.json` have been atomically published
+together. Every cache-reading API validates the stored query, row count, values, and semantic
+schema. The schema-aware digest distinguishes nullable/extension dtypes, categorical order, and
+timezone, plus object-scalar types and missing sentinels, even when displayed values or pandas'
+default value hashes match. A cache created under an older digest contract must be rebuilt under a
+new vintage label. Clean recipe hashes bind the raw source/vintage, query hash, semantic digest and
+digest-contract version, and `snapshot`/`vintage` PIT status. Consequently, changing only a raw
+source's methodological PIT label still moves the clean `data_vintage`; consult the matching lock
+entry to audit the complete identity.
