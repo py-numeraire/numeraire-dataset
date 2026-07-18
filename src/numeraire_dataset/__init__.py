@@ -2,8 +2,9 @@
 
 Ships code, not data. Two layers:
 
-- :mod:`numeraire_dataset.sources` — tidyfinance-backed loaders for standard sources (Fama-French,
-  Goyal-Welch, …), returning tidy frames (+ an optional point-in-time view helper).
+- :mod:`numeraire_dataset.sources` — tidyfinance-primary loaders for standard sources (Fama-French,
+  Goyal-Welch, …), plus a strict official-source fallback where coverage is absent, returning tidy
+  frames (+ an optional point-in-time view helper).
 - :mod:`numeraire_dataset.builders` — self-built ETL for what tidyfinance lacks: vintage-aware
   FRED-MD (reference period x vintage x series, tcodes at build time) and, with your own
   credentials, WRDS panels.
@@ -12,10 +13,14 @@ Ships code, not data. Two layers:
 from __future__ import annotations
 
 from numeraire_dataset.sources import (
+    KEN_FRENCH_DAILY_MOMENTUM_URL,
     FFPortfolioFrequency,
     FFPortfolioSet,
     data_vintage,
+    frame_data_vintage,
+    frame_provenance,
     load_ff_factors,
+    load_ff_momentum,
     load_ff_portfolio_view,
     load_ff_portfolios,
     load_goyal_welch,
@@ -25,10 +30,14 @@ from numeraire_dataset.sources import (
 )
 
 __all__ = [
+    "KEN_FRENCH_DAILY_MOMENTUM_URL",
     "FFPortfolioFrequency",
     "FFPortfolioSet",
     "data_vintage",
+    "frame_data_vintage",
+    "frame_provenance",
     "load_ff_factors",
+    "load_ff_momentum",
     "load_ff_portfolio_view",
     "load_ff_portfolios",
     "load_goyal_welch",

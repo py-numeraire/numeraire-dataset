@@ -13,6 +13,7 @@ builder**.
    :nosignatures:
 
    load_ff_factors
+   load_ff_momentum
    load_ff_portfolios
    load_ff_portfolio_view
    load_goyal_welch
@@ -20,6 +21,9 @@ builder**.
    to_multiasset_view
    to_timeseries_view
    data_vintage
+   frame_data_vintage
+   frame_provenance
+   KEN_FRENCH_DAILY_MOMENTUM_URL
 ```
 
 ## Builders — FRED-MD

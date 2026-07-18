@@ -10,11 +10,14 @@ Versions are tag-driven (`hatch-vcs`); the first tagged release will be `0.1.0`.
 
 ### Added
 
-- Public Ken French multi-asset loaders for the 10 Industry and 25 Size--Book-to-Market panels
-  (monthly or daily) plus the monthly momentum (Mom/WML) factor. `load_ff_portfolios` returns a
-  plain tidy frame; `load_ff_portfolio_view` and `to_multiasset_view` provide the lazy numeraire
-  bridge. Monthly returns are availability-stamped at month-end, and the returned `data_vintage`
-  records both the exact tidyfinance dataset/version and that normalization recipe.
+- Public Ken French multi-asset loaders for the 10 Industry and 25 Size--Book-to-Market panels and
+  the momentum (Mom/WML) factor, all monthly or daily. `load_ff_momentum` names the factor surface
+  explicitly; the existing `portfolio_set="momentum"` path delegates to it. Monthly Mom remains on
+  the primary tidyfinance backend. Because tidyfinance's daily Mom path currently returns no
+  observations, daily Mom uses an in-memory, strict parser for the official Ken French CSV zip and
+  records its URL, HTTP source timestamp, content SHA-256, and parse recipe. No raw download is
+  persisted. `frame_provenance` / `frame_data_vintage` expose that metadata, and the view bridge
+  preserves it.
 
 ### Fixed
 

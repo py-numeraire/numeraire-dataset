@@ -24,7 +24,9 @@ pip install "numeraire-dataset[wrds]"       # + live CRSP/Compustat pulls (your 
 - **`sources`** — [**tidyfinance**](https://github.com/tidy-finance/py-tidyfinance) (MIT) is the
   primary backend for standard sources (Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP).
   Thin loaders return tidy frames (+ an optional point-in-time view helper) with `data_vintage`
-  provenance — no loader hand-rolling.
+  provenance. One explicit clean-room fallback downloads the official Ken French daily Mom CSV,
+  which tidyfinance currently exposes without observations; its provenance includes a content
+  SHA-256 rather than pretending to be a tidyfinance vintage.
 - **`builders`** — self-built ETL for what tidyfinance does *not* cover: **vintage-aware FRED-MD**
   (reference period × vintage × series, tcodes applied at build time) and, with your own
   credentials, WRDS panels. (The FRED-MD vintage/tcode design is a candidate to upstream into
@@ -62,12 +64,19 @@ raw vendor files  ──build (this package)──▶  tidy point-in-time table 
 ## Usage
 
 ```python
-# Standard sources via tidyfinance (frames; + view helpers with the `numeraire` extra):
-from numeraire_dataset import load_ff_factors, load_ff_portfolio_view, load_gw_view
+# Standard public sources (frames; + view helpers with the `numeraire` extra):
+from numeraire_dataset import (
+    load_ff_factors,
+    load_ff_momentum,
+    load_ff_portfolio_view,
+    load_gw_view,
+)
 
 ff = load_ff_factors()                       # date, mkt_excess, smb, hml, risk_free  (decimals)
 assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
-# `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported.
+daily_mom = load_ff_momentum(freq="daily")  # official trading-day dates; percent -> decimal
+# `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported
+# at monthly and daily frequencies.
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
 # → feed `view` straight into numeraire's backtest_forecast; `vintage` is the provenance stamp.
 
@@ -81,13 +90,20 @@ table = fredmd.build_table(paths, transform=True)   # tidy [reference, vintage, 
 ### Frame loaders vs. `*_view` helpers
 
 The split is intentional, not an oversight. **Frame loaders** (`load_ff_factors`,
-`load_ff_portfolios`, `load_goyal_welch`) return plain tidy `pandas` frames and carry **no
-`numeraire` dependency**, so they are usable on their own. The **`*_view` helpers**
+`load_ff_momentum`, `load_ff_portfolios`, `load_goyal_welch`) return plain tidy `pandas` frames and
+carry **no `numeraire` dependency**, so they are usable on their own. The **`*_view` helpers**
 (`load_ff_portfolio_view`, `load_gw_view`, `zones.view`) add the
 optional bridge into a `numeraire` view plus a `data_vintage` stamp, and only import `numeraire`
 lazily (install the `[numeraire]` extra). A frame loader is therefore a strict subset of the
 work a view helper does — the names differ because their return contracts and dependency footprints
 differ, and both are kept rather than collapsed into one signature.
+
+`load_ff_momentum(freq="daily")` is the documented backend exception: it downloads the official
+[Ken French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html)
+zip directly into memory, validates its header/footer and values, and never writes the raw file.
+Use `frame_provenance(frame)` or `frame_data_vintage(frame)` to retrieve the official URL, source
+as-of timestamp, parse recipe, and SHA-256 digest. Source returns remain subject to the Data
+Library's copyright and terms; this package distributes only loader code.
 
 ## Citation
 

@@ -1,11 +1,15 @@
-"""tidyfinance-backed loaders for standard (non-vintage) sources.
+"""Loaders for standard public (non-vintage) sources.
 
 tidyfinance (MIT) is the primary backend: Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP.
-These loaders return **tidy frames** (the package convention — see :mod:`numeraire_dataset.builders`
-for the vintage-aware FRED-MD builder that tidyfinance does not cover) plus a ``data_vintage``
-provenance stamp. :func:`to_timeseries_view` and :func:`to_multiasset_view` optionally turn frames
-into numeraire point-in-time views; they import ``numeraire`` lazily, so the frame loaders stay
-numeraire-independent.
+The one explicit fallback is the U.S. daily momentum factor: tidyfinance currently exposes no
+observations for that release, so :func:`load_ff_momentum` downloads the official Ken French CSV
+zip directly and records a content digest.
+These loaders return **tidy frames** (the package convention — see
+:mod:`numeraire_dataset.builders` for the vintage-aware FRED-MD builder that tidyfinance does not
+cover). Portfolio frames attach inspectable source provenance; their view helper returns its
+``data_vintage`` explicitly. :func:`to_timeseries_view` and :func:`to_multiasset_view` optionally
+turn frames into numeraire point-in-time views; they import ``numeraire`` lazily, so the frame
+loaders stay numeraire-independent.
 
 For a *golden reproduction*, pin a fixture instead of a live pull — tidyfinance fetches the current
 release, which drifts, and the live predictor sets differ slightly from any one paper's (e.g.
@@ -15,16 +19,21 @@ Goyal-Welch has no ``dfr``). Pin the ``tidyfinance`` version so a pull is reprod
 from __future__ import annotations
 
 from importlib.metadata import version
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import pandas as pd
 import tidyfinance as tf
 
+from numeraire_dataset import _ken_french
+
 if TYPE_CHECKING:
     from numeraire.core.data import TimeSeriesView
 
 _TF_VERSION = version("tidyfinance")
+KEN_FRENCH_DAILY_MOMENTUM_URL = _ken_french.KEN_FRENCH_DAILY_MOMENTUM_URL
+
+_PROVENANCE_ATTR = "numeraire_dataset:provenance"
 
 FFPortfolioSet = Literal["industry_10", "size_bm_25", "momentum"]
 FFPortfolioFrequency = Literal["monthly", "daily"]
@@ -35,8 +44,13 @@ _FF_PORTFOLIO_DATASETS: dict[tuple[str, str], str] = {
     ("size_bm_25", "monthly"): "25 Portfolios Formed on Size and Book-to-Market (5 x 5)",
     ("size_bm_25", "daily"): "25 Portfolios Formed on Size and Book-to-Market (5 x 5) [Daily]",
     ("momentum", "monthly"): "Momentum Factor (Mom)",
+    ("momentum", "daily"): "Momentum Factor (Mom) [Daily]",
 }
-_FF_PORTFOLIO_RECIPES = {
+_FF_FRAME_RECIPES = {
+    "monthly": "availability-month-end-preserve-missing-v1",
+    "daily": "source-date-preserve-missing-v1",
+}
+_FF_VIEW_RECIPES = {
     "monthly": "availability-month-end-complete-case-v1",
     "daily": "source-date-complete-case-v1",
 }
@@ -45,6 +59,55 @@ _FF_PORTFOLIO_RECIPES = {
 def data_vintage(dataset: str) -> str:
     """Provenance stamp for a live tidyfinance pull (``tidyfinance:<dataset>@<version>``)."""
     return f"tidyfinance:{dataset}@{_TF_VERSION}"
+
+
+def frame_provenance(frame: pd.DataFrame) -> dict[str, str]:
+    """Return a copy of source provenance attached by a public frame loader.
+
+    Pandas preserves ``DataFrame.attrs`` through many operations but does not make that a universal
+    guarantee. Read the metadata before an unrelated transform if it must travel separately. The
+    package's own preparation, filtering, and sorting paths stamp provenance only after the final
+    frame has been assembled.
+    """
+    value = frame.attrs.get(_PROVENANCE_ATTR)
+    if not isinstance(value, dict) or not all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    ):
+        raise ValueError("frame has no valid numeraire-dataset provenance")
+    return cast(dict[str, str], value).copy()
+
+
+def frame_data_vintage(frame: pd.DataFrame) -> str:
+    """Return the non-secret ``data_vintage`` attached by a public frame loader."""
+    provenance = frame_provenance(frame)
+    try:
+        return provenance["data_vintage"]
+    except KeyError:
+        raise ValueError("frame provenance has no data_vintage") from None
+
+
+def _stamp_provenance(frame: pd.DataFrame, provenance: dict[str, str]) -> pd.DataFrame:
+    if not provenance.get("data_vintage"):
+        raise ValueError("source provenance requires a data_vintage")
+    frame.attrs[_PROVENANCE_ATTR] = provenance.copy()
+    return frame
+
+
+def _stamp_tidyfinance_portfolio(
+    frame: pd.DataFrame, *, dataset: str, freq: FFPortfolioFrequency
+) -> pd.DataFrame:
+    recipe = _FF_FRAME_RECIPES[freq]
+    vintage = data_vintage(f"{dataset}/{recipe}")
+    return _stamp_provenance(
+        frame,
+        {
+            "backend": "tidyfinance",
+            "dataset": dataset,
+            "tidyfinance_version": _TF_VERSION,
+            "recipe": recipe,
+            "data_vintage": vintage,
+        },
+    )
 
 
 def load_ff_factors(
@@ -66,12 +129,12 @@ def _ff_portfolio_dataset(portfolio_set: str, freq: str) -> str:
         return _FF_PORTFOLIO_DATASETS[(portfolio_set, freq)]
     except KeyError:
         sets = ", ".join(sorted({key[0] for key in _FF_PORTFOLIO_DATASETS}))
-        frequencies = ", ".join(sorted(_FF_PORTFOLIO_RECIPES))
+        frequencies = ", ".join(sorted(_FF_FRAME_RECIPES))
         if portfolio_set not in {key[0] for key in _FF_PORTFOLIO_DATASETS}:
             raise ValueError(
                 f"unknown portfolio_set {portfolio_set!r}; choose one of: {sets}"
             ) from None
-        if freq not in _FF_PORTFOLIO_RECIPES:
+        if freq not in _FF_FRAME_RECIPES:
             raise ValueError(f"unknown freq {freq!r}; choose one of: {frequencies}") from None
         supported = ", ".join(
             sorted(
@@ -122,6 +185,53 @@ def _prepare_ff_portfolios(
     return out.sort_values("date").reset_index(drop=True)
 
 
+def _canonicalize_momentum(frame: pd.DataFrame, *, dataset: str) -> pd.DataFrame:
+    columns = [column for column in frame.columns if column != "date"]
+    if len(columns) != 1:
+        raise ValueError(f"{dataset!r} must contain exactly one momentum return column")
+    source_column = columns[0]
+    if str(source_column).strip().casefold() not in {"mom", "wml"}:
+        raise ValueError(f"{dataset!r} has unexpected momentum column {source_column!r}")
+    return frame.rename(columns={source_column: "mom"})
+
+
+def load_ff_momentum(
+    *,
+    freq: FFPortfolioFrequency = "monthly",
+    start_date: str = "1926-07-01",
+    end_date: str = "2023-12-31",
+    timeout: float = 30.0,
+) -> pd.DataFrame:
+    """Ken French U.S. momentum factor as ``date, mom`` decimal returns.
+
+    Monthly data use the primary tidyfinance backend. Daily data fill a documented tidyfinance
+    coverage gap by downloading the official Ken French Data Library CSV zip over HTTPS. The daily
+    parser requires the published header and copyright footer, preserves trading-day timestamps,
+    converts percentages to decimals, and rejects duplicate dates, missing sentinels, and non-finite
+    values. ``start_date`` and ``end_date`` are inclusive.
+
+    Both paths attach inspectable metadata readable through :func:`frame_provenance` and
+    :func:`frame_data_vintage`. Daily provenance includes the exact download URL, the source's HTTP
+    ``Last-Modified`` timestamp (or ``unreported``), the zip's SHA-256 digest, and the parsing
+    recipe. No downloaded file is persisted by this loader.
+    """
+    dataset = _ff_portfolio_dataset("momentum", freq)
+    if freq == "daily":
+        frame, provenance = _ken_french.load_daily_momentum(
+            start_date=start_date,
+            end_date=end_date,
+            timeout=timeout,
+        )
+        return _stamp_provenance(frame, provenance)
+
+    downloaded = tf.download_data(  # pyright: ignore[reportAttributeAccessIssue]  # no stubs
+        domain="Fama-French", dataset=dataset, start_date=start_date, end_date=end_date
+    )
+    frame = _prepare_ff_portfolios(downloaded, dataset=dataset, freq=freq)
+    canonical = _canonicalize_momentum(frame, dataset=dataset)
+    return _stamp_tidyfinance_portfolio(canonical, dataset=dataset, freq=freq)
+
+
 def load_ff_portfolios(
     *,
     portfolio_set: FFPortfolioSet = "industry_10",
@@ -131,22 +241,30 @@ def load_ff_portfolios(
 ) -> pd.DataFrame:
     """A public Ken French portfolio frame in decimal returns.
 
-    ``portfolio_set`` selects the ten industry portfolios, the 25 Size--Book-to-Market
-    portfolios, or the momentum (Mom/WML) factor. The two portfolio panels support monthly and
-    daily releases; momentum uses the monthly release. The returned frame is wide and tidy: one
-    ``date`` row per observation and one column per investable return series. Monthly source labels
-    are moved from month-start to month-end because that is when the month's return is realized;
-    daily dates are preserved.
+    ``portfolio_set`` selects the ten industry portfolios, the 25 Size--Book-to-Market portfolios,
+    or the momentum (Mom/WML) factor. All three support monthly and daily releases. Momentum is a
+    factor rather than a portfolio; this compatibility surface delegates to the more precisely
+    named :func:`load_ff_momentum`. The returned frame is wide and tidy: one ``date`` row per
+    observation and one column per investable return series. Monthly source labels are moved from
+    month-start to month-end because that is when the month's return is realized; daily dates are
+    preserved.
 
     The loader validates source schema and dates and rejects infinite values, but preserves missing
     returns. Use :func:`to_multiasset_view` (or :func:`load_ff_portfolio_view`) to apply
     complete-case filtering and construct a returns-only numeraire view.
     """
     dataset = _ff_portfolio_dataset(portfolio_set, freq)
+    if portfolio_set == "momentum":
+        return load_ff_momentum(
+            freq=freq,
+            start_date=start_date,
+            end_date=end_date,
+        )
     downloaded = tf.download_data(  # pyright: ignore[reportAttributeAccessIssue]  # no stubs
         domain="Fama-French", dataset=dataset, start_date=start_date, end_date=end_date
     )
-    return _prepare_ff_portfolios(downloaded, dataset=dataset, freq=freq)
+    frame = _prepare_ff_portfolios(downloaded, dataset=dataset, freq=freq)
+    return _stamp_tidyfinance_portfolio(frame, dataset=dataset, freq=freq)
 
 
 def load_goyal_welch(
@@ -265,18 +383,24 @@ def load_ff_portfolio_view(
 ) -> tuple[Any, str]:
     """Ken French multi-asset view plus a non-secret ``data_vintage`` provenance stamp.
 
-    This is the optional numeraire bridge over :func:`load_ff_portfolios`. The vintage records the
-    exact tidyfinance dataset/version and the calendar-normalization recipe. Live releases can
-    drift; reports that require fixed numbers should persist their own content digest or pinned
-    public fixture in addition to this source stamp.
+    This is the optional numeraire bridge over :func:`load_ff_portfolios`. Tidyfinance-backed
+    vintages record its dataset/version and the calendar-normalization recipe. The direct daily
+    momentum fallback instead records the official URL, HTTP source timestamp, content SHA-256,
+    and parse recipe. Live releases can drift; reports that require fixed numbers should pin the
+    returned digest or a public fixture.
     """
-    dataset = _ff_portfolio_dataset(portfolio_set, freq)
     frame = load_ff_portfolios(
         portfolio_set=portfolio_set,
         freq=freq,
         start_date=start_date,
         end_date=end_date,
     )
+    provenance = frame_provenance(frame)
+    source_vintage = frame_data_vintage(frame)
+    view_recipe = _FF_VIEW_RECIPES[freq]
+    if provenance["backend"] == "tidyfinance":
+        vintage = data_vintage(f"{provenance['dataset']}/{view_recipe}")
+    else:
+        vintage = f"{source_vintage}/view:{view_recipe}"
     view = to_multiasset_view(frame, asset_cols=asset_cols, horizon=horizon)
-    recipe = _FF_PORTFOLIO_RECIPES[freq]
-    return view, data_vintage(f"{dataset}/{recipe}")
+    return view, vintage
