@@ -18,6 +18,7 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    load_ff_portfolio_view
    load_pastor_stambaugh_liquidity
    load_pastor_stambaugh_historical_beta_portfolios
+   load_aqr_bab_original
    load_goyal_welch
    load_gw_view
    to_multiasset_view
@@ -28,6 +29,8 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    KEN_FRENCH_DAILY_MOMENTUM_URL
    PASTOR_STAMBAUGH_LIQUIDITY_URL
    PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL
+   AQR_BAB_ORIGINAL_PAGE
+   AQR_TERMS_URL
 ```
 
 ## Builders — FRED-MD
@@ -59,6 +62,11 @@ These functions transform caller-supplied frames and do not connect to WRDS them
    :nosignatures:
 
    crsp_monthly_clean
+   crsp_daily_equity_clean
+   daily_market_rf_clean
+   daily_stock_excess_clean
+   monthly_risk_free_clean
+   monthly_stock_excess_clean
    compustat_annual_clean
    compustat_annual_formation_clean
    compustat_quarterly_clean
@@ -114,6 +122,44 @@ reads and deterministic clean builds remain usable without live credentials.
    raw_cached
    read_raw
    wrds_available
+```
+
+## Partitioned WRDS equity collections
+
+Daily and monthly CRSP histories are intentionally exposed as iterator-backed collections rather
+than one materialized frame. The default is 64 stable `permno` buckets. Daily SIZ and CIZ have
+different SQL, cache labels, manifests, and `data_vintage` values. Licensed rows stay in the data
+home; the collection manifest contains only query/content identities, row/date bounds, and unit
+contracts. It also binds the registered clean pipeline's step names, versions, and explicit
+parameters into `data_vintage`. Monthly targets are SIZ-only and keep stock, name-history, and
+delist pulls independent; sensitivity transforms must use the raw iterator plus `run_step` so they
+receive their own recipe identity.
+
+```{eval-rst}
+.. currentmodule:: numeraire_dataset.zones.wrds_equity
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   DailyEquityCollection
+   DailyEquityManifestEntry
+   MonthlyEquityTargetCollection
+   MonthlyEquityManifestEntry
+   MonthlyEquityRawPartition
+   CRSP_RELEASE_MARKER_SQL
+   crsp_daily_stock_sql
+   crsp_daily_market_sql
+   ff_daily_risk_free_sql
+   crsp_monthly_stock_sql
+   crsp_monthly_names_sql
+   crsp_monthly_delist_sql
+   ff_monthly_risk_free_sql
+   siz_monthly_target_queries
+   prepare_crsp_daily_equity
+   load_crsp_daily_equity
+   prepare_crsp_monthly_equity_targets
+   load_crsp_monthly_equity_targets
 ```
 
 ## Numeraire view bridge

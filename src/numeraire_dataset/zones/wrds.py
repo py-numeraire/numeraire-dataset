@@ -37,7 +37,13 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from numeraire_dataset.zones.lock import DataLock
-from numeraire_dataset.zones.raw import RawMeta, _raw_path, _write_meta_at, read_meta
+from numeraire_dataset.zones.raw import (
+    RawMeta,
+    _raw_path,
+    _validate_cache_file,
+    _write_meta_at,
+    read_meta,
+)
 from numeraire_dataset.zones.steps import (
     CONTENT_DIGEST_VERSION,
     content_digest,
@@ -231,7 +237,14 @@ def _validated_cached_frame(
     directory = _raw_path(source, vintage, home=home)
     parquet = directory / _PARQUET
     meta_path = directory / _META
-    if not parquet.exists() or not meta_path.exists():
+    try:
+        _validate_cache_file(parquet, label="raw parquet")
+        _validate_cache_file(meta_path, label="raw metadata sidecar")
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f"no complete cached raw pull at {directory} — run pull_raw first"
+        ) from exc
+    if not parquet.exists() or not meta_path.exists():  # race-safe recheck before readers open them
         raise FileNotFoundError(f"no complete cached raw pull at {directory} — run pull_raw first")
     if sql is None:
         try:
@@ -272,6 +285,10 @@ def _discard_incomplete_cache(directory: Path) -> None:
     if not directory.exists():
         return
     children = tuple(directory.iterdir())
+    if any(child.is_symlink() for child in children):
+        raise RuntimeError(
+            f"incomplete raw cache at {directory} contains a symlink; inspect it manually"
+        )
     unexpected = [child.name for child in children if child.name not in {_PARQUET, _META}]
     if unexpected or any(child.is_dir() for child in children):
         raise RuntimeError(
@@ -416,7 +433,12 @@ def _cache_writer_lock(path: Path) -> Iterator[None]:
 def raw_cached(source: str, vintage: str, *, home: str | Path | None = None) -> bool:
     """Whether a complete parquet + metadata cache exists for ``(source, vintage)``."""
     directory = _raw_path(source, vintage, home=home)
-    return (directory / _PARQUET).exists() and (directory / _META).exists()
+    try:
+        _validate_cache_file(directory / _PARQUET, label="raw parquet")
+        _validate_cache_file(directory / _META, label="raw metadata sidecar")
+    except (FileNotFoundError, RuntimeError):
+        return False
+    return True
 
 
 def read_raw(source: str, vintage: str, *, home: str | Path | None = None) -> pd.DataFrame:

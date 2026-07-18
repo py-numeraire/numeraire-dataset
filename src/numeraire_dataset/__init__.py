@@ -13,6 +13,8 @@ Ships code, not data. Two layers:
 from __future__ import annotations
 
 from numeraire_dataset.sources import (
+    AQR_BAB_ORIGINAL_PAGE,
+    AQR_TERMS_URL,
     KEN_FRENCH_DAILY_MOMENTUM_URL,
     PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL,
     PASTOR_STAMBAUGH_LIQUIDITY_URL,
@@ -22,6 +24,7 @@ from numeraire_dataset.sources import (
     data_vintage,
     frame_data_vintage,
     frame_provenance,
+    load_aqr_bab_original,
     load_ff_factors,
     load_ff_momentum,
     load_ff_portfolio_view,
@@ -35,6 +38,8 @@ from numeraire_dataset.sources import (
 )
 
 __all__ = [
+    "AQR_BAB_ORIGINAL_PAGE",
+    "AQR_TERMS_URL",
     "KEN_FRENCH_DAILY_MOMENTUM_URL",
     "PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL",
     "PASTOR_STAMBAUGH_LIQUIDITY_URL",
@@ -44,6 +49,7 @@ __all__ = [
     "data_vintage",
     "frame_data_vintage",
     "frame_provenance",
+    "load_aqr_bab_original",
     "load_ff_factors",
     "load_ff_momentum",
     "load_ff_portfolio_view",

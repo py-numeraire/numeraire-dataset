@@ -54,11 +54,48 @@ Nothing downstream mutates an upstream zone.
   content-hashed names in dedicated data-home namespaces. Valid labels are single path components;
   `@` and `#` are reserved for lock/chaining identities, so labels cannot collide with another
   vintage or broaden cleanup scope. Every internal namespace component is checked before and after
-  creation; symlinked staging/lock paths fail closed, so cleanup cannot traverse outside the
-  configured data home.
+  creation; symlinked staging/lock paths fail closed, and final parquet/metadata artifacts must be
+  regular non-symlink files, so reads and cleanup cannot traverse outside the configured data home.
 - **The cache directory is user-configurable and defaults OUTSIDE the repo** (`$NUMERAIRE_DATA` →
   platform cache dir, per `paths.data_home`). Licensed data (CRSP/Compustat) lives only here, on
   the user's machine behind their own WRDS credentials — **never in any git history**.
+
+#### Partitioned daily equity collections
+
+Daily CRSP security history is too large for the standard monthly `pull_standard`/`load_clean`
+surface. `zones.wrds_equity` reuses the same immutable `pull_raw` cache for each stable
+`mod(permno, partitions)` bucket (64 by default), then binds all buckets plus CRSP DSI `vwretd` and
+`ff.factors_daily.rf` into a canonical manifest under `collections/`. A single immutable raw marker
+for the same vintage records `max(crspm.msf_v2.mthcaldt)`. Immediately before any uncached bucket
+and again after all pulls, that cached value is compared with a fresh one-cell WRDS query. A mismatch
+fails before manifest publication and requires a new vintage, preventing a resumed long pull from
+combining two CRSP releases. The manifest is published only when every independent raw input is
+complete. It pins the marker plus exact query and content digests, rows/date
+bounds, SIZ-or-CIZ convention, decimal unit contracts, each registered clean-step name/version and
+explicit override, and a derived `data_vintage`; it contains no SQL text, credentials, licensed
+rows, or local path.
+
+The collection deliberately has no concatenate method. Iteration revalidates and loads one parquet
+at a time, so peak client memory is bounded by one bucket. SIZ (legacy `crspm.dsf` common shares) is
+the primary paper-era convention. CIZ (`dsf_v2` with CRSP's mapped common-equity definition) is a
+separate sensitivity whose query/cache/manifest identity cannot be mixed with SIZ.
+
+The market/RF cleaner requires identical calendars and decimal simple-return units. WRDS daily RF
+currently starts in July 1926, so a CRSP range beginning in January 1926 fails on the uncovered
+sessions; missing early RF is never replaced by zero or a forward fill. The effective BAB daily
+start is therefore 1926-07-01, which still clears the paper's 750-session warm-up before April 1929.
+
+Monthly security targets use a separate SIZ-only collection. Each bucket mechanically contains
+`MSF`, date-overlapping `MSENAMES`, then `MSEDELIST`, followed after all buckets by one monthly FF RF
+input. The same leading CRSP release marker and before/after live gate protect this collection. The
+three security inputs are queried independently—never through an MSF inner join—so a
+delist-only terminal month survives. The standard clean iterator applies no exchange screen and no
+unreported performance-delist imputation, while retaining `source_ret`, `dlret`, adjusted `ret`,
+month-end decimal RF, and `excess_ret`. WRDS labels monthly RF at the first of its return month; a
+strict cleaner verifies decimal units and uniqueness before moving that label to month-end.
+The paper-facing iterator is intentionally fixed. Sensitivity transforms start from the raw
+partition iterator and use the open step registry, producing a separate recipe identity rather than
+reusing the collection's `data_vintage` for different rows.
 
 ### clean — deterministic, recipe-hashed
 
@@ -100,7 +137,7 @@ A single lock file records, for each built `clean` (and pinned `raw`) artifact, 
     "crsp_monthly_clean": {
       "kind": "clean",
       "step": "crsp_monthly_clean",
-      "step_version": 2,
+      "step_version": 3,
       "recipe_hash": "sha256:9f3c…",
       "recipe_hash_version": 2,
       "params": {},

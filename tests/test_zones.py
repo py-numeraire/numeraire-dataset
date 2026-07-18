@@ -56,7 +56,7 @@ def test_clean_builders_are_registered() -> None:
         "ccm_links_clean",
     } <= set(names)
     assert get_step("crsp_monthly_clean").inputs == ("msf", "msenames", "msedelist")
-    assert get_step("crsp_monthly_clean").version == 2
+    assert get_step("crsp_monthly_clean").version == 3
     assert get_step("compustat_annual_clean").version == 4
     assert get_step("compustat_annual_formation_clean").version == 1
     assert get_step("compustat_quarterly_clean").inputs == ("fundq",)
@@ -398,7 +398,11 @@ def test_crsp_monthly_clean_filters_and_adjusts() -> None:
     assert feb1 == pytest.approx((1.03) * (1 - 0.30) - 1.0)
     feb1_row = out[(out["permno"] == 1) & (out["date"] == pd.Timestamp("2000-02-29"))].iloc[0]
     assert bool(feb1_row["is_terminal"])
+    assert feb1_row["source_ret"] == pytest.approx(0.03)
     assert feb1_row["dlret"] == pytest.approx(-0.30)
+    assert feb1_row["ret"] == pytest.approx(
+        (1.0 + feb1_row["source_ret"]) * (1.0 + feb1_row["dlret"]) - 1.0
+    )
     assert feb1_row["permco"] == 101
     assert feb1_row["siccd"] == 2000
     # mktcap uses |prc| (permno 2's negative bid/ask price) * shrout / 1000
@@ -413,6 +417,80 @@ def test_crsp_monthly_clean_missing_return_stays_nan() -> None:
     out = crsp_monthly_clean(msf, names, delist)
     feb2 = out[(out["permno"] == 2) & (out["date"] == pd.Timestamp("2000-02-29"))]["ret"].iloc[0]
     assert np.isnan(feb2)
+
+
+def test_crsp_monthly_clean_preserves_minus_one_and_rejects_invalid_simple_returns() -> None:
+    msf, names, delist = _crsp_raw()
+    msf.loc[msf["permno"].eq(1) & msf["date"].eq(pd.Timestamp("2000-02-29")), "ret"] = -1.0
+    exact = crsp_monthly_clean(msf, names, delist)
+    terminal = exact.loc[exact["permno"].eq(1) & exact["date"].eq(pd.Timestamp("2000-02-29"))].iloc[
+        0
+    ]
+    assert terminal["source_ret"] == -1.0
+    assert terminal["ret"] == -1.0
+
+    below = msf.copy()
+    below.loc[0, "ret"] = -1.0001
+    with pytest.raises(ValueError, match="return below -1"):
+        crsp_monthly_clean(below, names, delist)
+
+    bad_delist = delist.copy()
+    bad_delist.loc[0, "dlret"] = -1.0001
+    with pytest.raises(ValueError, match="return below -1"):
+        crsp_monthly_clean(msf, names, bad_delist)
+
+    infinite = msf.copy()
+    infinite.loc[0, "ret"] = np.inf
+    with pytest.raises(ValueError, match="infinite"):
+        crsp_monthly_clean(infinite, names, delist)
+
+    infinite_delist = delist.copy()
+    infinite_delist.loc[0, "dlret"] = -np.inf
+    with pytest.raises(ValueError, match="infinite"):
+        crsp_monthly_clean(msf, names, infinite_delist)
+
+
+def test_crsp_monthly_clean_can_preserve_unreported_performance_delist_return() -> None:
+    msf, names, delist = _crsp_raw()
+    default = crsp_monthly_clean(msf, names, delist)
+    preserved = crsp_monthly_clean(
+        msf,
+        names,
+        delist,
+        performance_delist_fill=None,
+    )
+    default_terminal = default.loc[
+        default["permno"].eq(1) & default["date"].eq(pd.Timestamp("2000-02-29"))
+    ].iloc[0]
+    preserved_terminal = preserved.loc[
+        preserved["permno"].eq(1) & preserved["date"].eq(pd.Timestamp("2000-02-29"))
+    ].iloc[0]
+    assert default_terminal["dlret"] == pytest.approx(-0.30)
+    assert np.isnan(preserved_terminal["dlret"])
+    assert preserved_terminal["ret"] == pytest.approx(0.03)
+
+    built = run_step(
+        "crsp_monthly_clean",
+        {"msf": msf, "msenames": names, "msedelist": delist},
+        params={"performance_delist_fill": None},
+    )
+    assert built.canonical_params["performance_delist_fill"] == {"type": "none"}
+
+
+def test_crsp_monthly_clean_allows_explicit_no_exchange_screen() -> None:
+    msf, names, delist = _crsp_raw()
+    names.loc[names["permno"].eq(2), "exchcd"] = 4
+    screened = crsp_monthly_clean(msf, names, delist)
+    unscreened = crsp_monthly_clean(msf, names, delist, exchanges=None)
+    assert set(screened["permno"]) == {1}
+    assert set(unscreened["permno"]) == {1, 2}
+
+    built = run_step(
+        "crsp_monthly_clean",
+        {"msf": msf, "msenames": names, "msedelist": delist},
+        params={"exchanges": None, "performance_delist_fill": None},
+    )
+    assert built.canonical_params["exchanges"] == {"type": "none"}
 
 
 def test_crsp_monthly_clean_preserves_delist_only_terminal_row() -> None:
@@ -820,7 +898,7 @@ def test_lock_data_vintage_contract(tmp_path) -> None:
     lock.write(tmp_path)
     reloaded = DataLock.read(tmp_path)
     assert reloaded.data_vintage("crsp_monthly_clean") == dv
-    assert reloaded.artifacts["crsp_monthly_clean"]["step_version"] == 2
+    assert reloaded.artifacts["crsp_monthly_clean"]["step_version"] == 3
     assert reloaded.artifacts["crsp_monthly_clean"]["recipe_hash_version"] == RECIPE_HASH_VERSION
     assert reloaded.artifacts["crsp_monthly_clean"]["params"] == {}
     assert reloaded.artifacts["crsp_monthly_clean"]["inputs"]["msf"] == {

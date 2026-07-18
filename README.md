@@ -17,6 +17,7 @@ fetches public (and, with your own WRDS credentials, licensed) sources and clean
 pip install numeraire-dataset               # frame loaders + builders (tidyfinance backend)
 pip install "numeraire-dataset[numeraire]"  # + the point-in-time view helpers (numeraire bridge)
 pip install "numeraire-dataset[wrds]"       # + live CRSP/Compustat pulls (your own WRDS account)
+pip install "numeraire-dataset[aqr]"        # + strict parsing of your local AQR BAB workbook
 ```
 
 ## Two layers
@@ -60,6 +61,7 @@ raw vendor files  ──build (this package)──▶  tidy point-in-time table 
 | `fredmd` | FRED-MD monthly vintages (St. Louis Fed, McCracken-Ng) | public (cite McCracken-Ng 2016) | in progress |
 | `famafrench` | Ken French Data Library | public (cite, carry copyright notice) | planned |
 | `zones.wrds` | CRSP / Compustat panels (your WRDS account) | **not redistributable** — local only | implemented |
+| `zones.wrds_equity` | Partitioned CRSP daily + monthly security inputs | **not redistributable** — local only | implemented |
 
 ## Usage
 
@@ -70,6 +72,7 @@ from numeraire_dataset import (
     load_ff_momentum,
     load_ff_portfolio_view,
     load_gw_view,
+    load_aqr_bab_original,
     load_pastor_stambaugh_historical_beta_portfolios,
     load_pastor_stambaugh_liquidity,
 )
@@ -79,6 +82,8 @@ assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
 daily_mom = load_ff_momentum(freq="daily")  # official trading-day dates; percent -> decimal
 liquidity = load_pastor_stambaugh_liquidity()
 liq_deciles = load_pastor_stambaugh_historical_beta_portfolios()
+# Caller-obtained AQR Original workbook: validated in memory, never copied or cached.
+bab_original = load_aqr_bab_original("/path/to/Betting-Against-Beta-Equity-Factors-Monthly.xlsx")
 # `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported
 # at monthly and daily frequencies.
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
@@ -121,6 +126,48 @@ returns. The author revises the full histories: provenance marks each pull as a 
 non-PIT snapshot and pins its URL, HTTP metadata, retrieval time, parser recipe, and raw-byte SHA.
 The downloaded historical-beta deciles are not the predicted-beta portfolios used in paper Table 6.
 No mirror fallback or raw-file redistribution is performed.
+
+`load_aqr_bab_original(path)` is stricter still: it accepts only a caller-supplied local `.xlsx`
+from the [AQR Original-paper dataset page](https://www.aqr.com/Insights/Datasets/Betting-Against-Beta-Original-Paper-Data),
+never downloads, searches for, copies, or caches it, and records a path-free content SHA-256. The
+Office envelope, exact sheets/header, formula-free cells, official paper hyperlink, `YYYYMM`
+calendar, full 1929-04--2012-03 U.S. range, and exact `0.00%` display format are validated. The
+underlying workbook values are already decimal returns—the percentage format is presentation—so
+the loader preserves them without dividing by 100. The workbook remains subject to
+[AQR's terms](https://www.aqr.com/terms-of-use) and is never included in package distributions.
+
+### Large WRDS security panels
+
+`zones.wrds_equity.prepare_crsp_daily_equity(...)` caches the CRSP daily stock history as 64 stable
+`permno` buckets by default, plus separate CRSP DSI value-weighted market and Fama--French daily RF
+inputs. A same-vintage immutable `max(crspm.msf_v2.mthcaldt)` release marker is checked against WRDS
+before any new bucket and after all pulls, so an interrupted run cannot mix two CRSP releases; drift
+fails with an instruction to choose a new vintage. The marker is part of the canonical manifest and
+`data_vintage`. It publishes a path-free manifest only after every immutable input is complete
+(`partitions + 3` caches including the marker). Consume
+`DailyEquityCollection.iter_stock_partitions()` (or its clean counterpart) one bucket at a time;
+there is intentionally no full-concatenation API. Legacy SIZ data are the default, while CIZ is an
+explicit sensitivity convention with a distinct cache/manifest identity.
+
+WRDS `ff.factors_daily.rf` is a decimal simple return (not percentage points) and currently begins
+in July 1926. A January 1926 CRSP request therefore has an uncovered early RF calendar: cleaning
+raises rather than forward-filling or assigning zero. Licensed parquet remains under
+`$NUMERAIRE_DATA` (outside the repository by default) and is never packaged.
+For a BAB reproduction, use 1926-07-01 as the effective daily start; it still provides more than
+the paper's 750 required warm-up sessions before the Original factor begins in April 1929.
+
+For monthly security targets, `prepare_crsp_monthly_equity_targets(...)` publishes a separate,
+SIZ-only collection with `MSF`, date-overlapping `MSENAMES`, and `MSEDELIST` pulled independently
+for every bucket, followed by one small monthly FF RF input (`3 * partitions + 2` immutable caches,
+including the shared release marker). The same before/after marker gate protects monthly retries.
+Keeping delists independent avoids dropping terminal-only months through an MSF inner join.
+`iter_clean_partitions()` fixes the paper-facing choices `exchanges=None` and
+`performance_delist_fill=None`, and returns `source_ret`, `dlret`, adjusted `ret`, month-end decimal
+`risk_free`, and `excess_ret` side-by-side. The WRDS monthly RF source is first-of-month labeled;
+the cleaner verifies decimal units and one row per month before relabeling it to target month-end.
+The manifest and `data_vintage` bind every registered clean-step name/version and these explicit
+parameters. Run a sensitivity from `iter_raw_partitions()` through `zones.run_step` under its own
+recipe identity rather than changing the paper-facing iterator invisibly.
 
 ## Citation
 

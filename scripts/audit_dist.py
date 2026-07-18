@@ -10,6 +10,7 @@ from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
 _CACHE_PARTS = frozenset({".cache", ".pytest_cache", ".ruff_cache", "__pycache__"})
+_RESTRICTED_SPREADSHEET_SUFFIXES = (".xls", ".xlsx", ".xlsm")
 
 
 def _archive_members(archive: Path) -> list[str]:
@@ -30,6 +31,7 @@ def _is_forbidden(name: str) -> bool:
         or ("docs", "generated") in pairs
         or bool(_CACHE_PARTS.intersection(parts))
         or (bool(parts) and (parts[-1] == "_meta.json" or parts[-1].endswith(".parquet")))
+        or (bool(parts) and parts[-1].casefold().endswith(_RESTRICTED_SPREADSHEET_SUFFIXES))
     )
 
 

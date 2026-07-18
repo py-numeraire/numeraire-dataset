@@ -11,6 +11,7 @@ here, never in git**.
 from __future__ import annotations
 
 import json
+import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -63,6 +64,16 @@ def _raw_path(source: str, vintage: str, *, home: str | Path | None = None) -> P
     return candidate
 
 
+def _validate_cache_file(path: Path, *, label: str) -> Path:
+    """Require a final cache artifact to be a regular file, never a symlink."""
+    if path.is_symlink():
+        raise RuntimeError(f"{label} is a symlink; inspect the immutable cache manually")
+    mode = path.lstat().st_mode
+    if not stat.S_ISREG(mode):
+        raise RuntimeError(f"{label} is not a regular file; inspect the immutable cache manually")
+    return path
+
+
 def raw_dir(source: str, vintage: str, *, home: str | Path | None = None) -> Path:
     """Return and create the cache directory for a ``(source, vintage)`` pull."""
     directory = _raw_path(source, vintage, home=home)
@@ -103,6 +114,7 @@ def write_meta(meta: RawMeta, *, home: str | Path | None = None) -> Path:
 def read_meta(source: str, vintage: str, *, home: str | Path | None = None) -> RawMeta:
     """Read the ``_meta.json`` for a ``(source, vintage)`` pull."""
     path = _raw_path(source, vintage, home=home) / "_meta.json"
+    _validate_cache_file(path, label="raw metadata sidecar")
     payload = json.loads(path.read_text(encoding="utf-8"))
     # Sidecars written before schema-aware digests had no explicit version and are v1.
     payload.setdefault("content_digest_version", 1)

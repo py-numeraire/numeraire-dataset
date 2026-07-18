@@ -10,6 +10,28 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Added
 
+- A method-neutral, partitioned daily-WRDS equity collection for security-level reproductions. It
+  caches 64 stable `permno` buckets by default through the existing immutable raw-zone protocol,
+  keeps CRSP DSI value-weighted market and daily Fama--French RF as separate inputs, publishes only
+  a complete canonical path-free manifest, and exposes iterator-only raw/clean consumption. Legacy
+  SIZ is the primary convention and CIZ is an explicitly distinct sensitivity. Daily clean steps
+  retain valid `ret == -1`, preserve missing observations, subtract only same-date decimal RF, and
+  reject calendar/unit drift rather than filling. The existing monthly CRSP cleaner now accepts an
+  explicit no-exchange-screen convention and `performance_delist_fill=None` when a reproduction
+  must preserve an unreported return. A separate SIZ monthly target collection streams independent
+  MSF/name-history/delist caches per bucket plus month-end-aligned decimal FF RF, retaining raw and
+  adjusted returns so delisting identities and terminal-only rows stay auditable. Collection
+  manifests and `data_vintage` bind the registered clean pipeline's step versions and explicit
+  parameters. Both long-running collections bind an immutable same-vintage CRSP release marker and
+  compare it with WRDS before any new bucket and after all pulls, preventing an interrupted run from
+  mixing releases. The paper-facing monthly iterator is fixed, preventing a sensitivity from
+  silently reusing the primary recipe identity.
+- A strict path-only loader for a caller-obtained AQR Betting Against Beta Original workbook. It
+  never downloads, discovers, copies, or caches workbook bytes; validates the Office envelope,
+  exact sheets/header, formula/active-content policy, exact official paper hyperlink, `YYYYMM`
+  dates, full U.S. release range, and percent display formats; preserves the already-decimal cell
+  values; and attaches path-free hash/terms/unit provenance. Spreadsheet files are explicitly
+  excluded from and rejected by distribution audits.
 - Strict, memory-only loaders for the paired official Pastor--Stambaugh aggregate-liquidity and
   historical-beta-decile files. They validate the author envelope, date range, monthly continuity,
   sentinels, decimal-return units, and supplied 10-minus-1 arithmetic; attach the Booth URL,
@@ -48,6 +70,9 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Fixed
 
+- Raw-cache readers now reject final parquet or metadata sidecars that are symlinks or non-regular
+  files. Cache-presence checks treat them as invalid, and incomplete-cache recovery leaves such
+  paths for manual inspection instead of following or unlinking a redirected artifact.
 - Annual Compustat investment growth now preserves missing total assets instead of implicitly
   forward-filling them. Growth is computed on the complete firm history before book-equity
   filtering, so even a missing-asset row later removed from output leaves both adjacent growth

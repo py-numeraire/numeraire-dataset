@@ -43,6 +43,7 @@ jobs:
           touch docs/_build/archive-exclude-canary docs/generated/archive-exclude-canary
           touch .cache/archive-exclude-canary raw/source/vintage/_meta.json
           touch raw/source/vintage/data.parquet
+          touch archive-exclude-canary.xlsx
           uv build
       - name: Check distributions
         run: |

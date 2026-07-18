@@ -171,6 +171,28 @@ def test_all_raw_read_paths_reject_mutated_cache(tmp_path: Path) -> None:
     assert conn.n_calls == 1
 
 
+@pytest.mark.parametrize("artifact", ["data.parquet", "_meta.json"])
+def test_all_raw_read_paths_reject_final_artifact_symlinks(tmp_path: Path, artifact: str) -> None:
+    conn = _FakeConn(_synth_raw())
+    source = "comp_funda"
+    sql = wz.STANDARD_QUERIES[source]
+    wz.pull_raw(conn, source, sql, artifact, home=tmp_path)
+    target = tmp_path / "raw" / source / artifact / artifact
+    outside = tmp_path / f"outside-{artifact}"
+    target.replace(outside)
+    target.symlink_to(outside)
+
+    assert not wz.raw_cached(source, artifact, home=tmp_path)
+    if artifact == "_meta.json":
+        with pytest.raises(RuntimeError, match="symlink"):
+            wz.read_meta(source, artifact, home=tmp_path)
+    with pytest.raises(RuntimeError, match="symlink"):
+        wz.read_raw(source, artifact, home=tmp_path)
+    with pytest.raises(RuntimeError, match="symlink"):
+        wz.pull_raw(conn, source, sql, artifact, home=tmp_path)
+    assert conn.n_calls == 1
+
+
 def test_pull_raw_atomically_recovers_after_staging_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -466,7 +488,7 @@ def test_load_clean_builds_tables_and_records_lock(tmp_path: Path) -> None:
         assert kinds[clean] == "clean"
         stamp = lock.data_vintage(clean)
         assert stamp.startswith(f"{clean}@") and len(stamp.split("@")[1]) == 12
-    assert lock.artifacts["crsp_monthly_clean"]["step_version"] == 2
+    assert lock.artifacts["crsp_monthly_clean"]["step_version"] == 3
     assert lock.artifacts["compustat_annual_clean"]["step_version"] == 4
     assert lock.artifacts["compustat_annual_formation_clean"]["step_version"] == 1
     assert lock.artifacts["crsp_monthly_clean"]["recipe_hash_version"] == RECIPE_HASH_VERSION

@@ -19,13 +19,14 @@ current release, which drifts, and the live predictor sets differ slightly from 
 from __future__ import annotations
 
 from importlib.metadata import version
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import pandas as pd
 import tidyfinance as tf
 
-from numeraire_dataset import _ken_french, _pastor_stambaugh
+from numeraire_dataset import _aqr_bab, _ken_french, _pastor_stambaugh
 
 if TYPE_CHECKING:
     from numeraire.core.data import TimeSeriesView
@@ -36,6 +37,8 @@ PASTOR_STAMBAUGH_LIQUIDITY_URL = _pastor_stambaugh.PASTOR_STAMBAUGH_LIQUIDITY_UR
 PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL = (
     _pastor_stambaugh.PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL
 )
+AQR_BAB_ORIGINAL_PAGE = _aqr_bab.AQR_BAB_ORIGINAL_PAGE
+AQR_TERMS_URL = _aqr_bab.AQR_TERMS_URL
 
 _PROVENANCE_ATTR = "numeraire_dataset:provenance"
 
@@ -458,6 +461,37 @@ def load_pastor_stambaugh_historical_beta_portfolios(
         end_date=end_date,
         url=url,
         timeout=timeout,
+    )
+    return _stamp_provenance(frame, provenance)
+
+
+def load_aqr_bab_original(
+    path: str | Path,
+    *,
+    series: str = "U.S. Equities",
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> pd.DataFrame:
+    """Load a caller-supplied AQR BAB Original workbook as decimal monthly returns.
+
+    This is deliberately a **path-only runtime adapter**. It never downloads, searches for, copies,
+    or caches AQR bytes. The workbook must have the exact Original-paper sheet/header envelope and
+    contain the static 1929-04--2012-03 U.S. series. Office zip limits, active content, formulas,
+    dates, continuity, percent display format, and values are validated before the requested series
+    is returned as ``date, bab`` decimal returns. The workbook's underlying values are already
+    decimals; its ``0.00%`` cell format is presentation metadata, so values are not divided again.
+
+    Provenance, readable through :func:`frame_provenance`, records only the official AQR source and
+    terms pages, source-content SHA-256, parser/unit recipe, release semantics, selected slice, and
+    ``redistributable=false``. It never contains the caller's local path. Install the optional
+    ``aqr`` extra for the spreadsheet parser. AQR source data remain subject to AQR's terms and must
+    not be placed in a wheel, source tree, or redistributable fixture.
+    """
+    frame, provenance = _aqr_bab.load_original(
+        path,
+        series=series,
+        start_date=start_date,
+        end_date=end_date,
     )
     return _stamp_provenance(frame, provenance)
 
