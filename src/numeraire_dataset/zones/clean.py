@@ -92,7 +92,7 @@ def crsp_monthly_clean(
     return out
 
 
-@step(name="compustat_annual_clean", version=2, inputs=["funda"], output="compustat_annual_clean")
+@step(name="compustat_annual_clean", version=3, inputs=["funda"], output="compustat_annual_clean")
 def compustat_annual_clean(
     funda: pd.DataFrame,
     *,
@@ -104,7 +104,9 @@ def compustat_annual_clean(
     ``be`` = stockholders' equity (``seq``, else ``ceq+pstk``, else ``at-lt``) + deferred taxes
     (``txditc``) - preferred stock (``pstkrv``, else ``pstkl``, else ``pstk``); rows with
     ``be <= min_book_equity`` are dropped. ``op`` = (``revt`` - ``cogs`` - ``xsga`` - ``xint``)/be.
-    ``inv`` = year-over-year growth in total assets (``at``), by ``gvkey``.
+    ``inv`` = year-over-year growth in total assets (``at``), by ``gvkey``. Growth is missing when
+    either the current or immediately preceding row contains a missing asset value; the builder
+    never carries an older asset value across that missing-value row.
 
     **Point-in-time availability.** Annual fundamentals are *not* public at the fiscal-period end
     (``datadate``); the 10-K is filed months later. Joining a return panel at ``datadate`` would
@@ -137,7 +139,11 @@ def compustat_annual_clean(
     ) / df["be"]
 
     df = df.sort_values(["gvkey", "datadate"], kind="stable")
-    df["inv"] = df.groupby("gvkey")["at"].pct_change()
+    # Missing assets mean the adjacent-year growth rate is unknown. Pandas' historical default
+    # forward-filled within each group before calculating the percentage change, which fabricated
+    # a 0% observation at the gap and a multi-period change after it. Explicitly preserve missing
+    # values so investment is defined only from two adjacent, observed asset values.
+    df["inv"] = df.groupby("gvkey")["at"].pct_change(fill_method=None)
     # public-availability date: fiscal-period end plus a conservative reporting lag (month-end).
     df["avail_date"] = df["datadate"] + pd.offsets.MonthEnd(report_lag_months)
     out = df[["gvkey", "datadate", "avail_date", "be", "op", "inv", "at"]].reset_index(drop=True)

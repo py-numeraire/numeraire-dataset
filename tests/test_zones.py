@@ -46,6 +46,7 @@ def test_clean_builders_are_registered() -> None:
         "ccm_links_clean",
     } <= set(names)
     assert get_step("crsp_monthly_clean").inputs == ("msf", "msenames", "msedelist")
+    assert get_step("compustat_annual_clean").version == 3
     assert get_step("compustat_quarterly_clean").inputs == ("fundq",)
 
 
@@ -206,6 +207,38 @@ def test_compustat_annual_clean_be_op_inv() -> None:
     assert a2000["avail_date"] == pd.Timestamp("2001-06-30")  # 2000-12-31 + 6 month-ends
     assert (out["avail_date"] >= out["datadate"] + pd.offsets.MonthEnd(6)).all()
     assert (out["avail_date"] > out["datadate"]).all()
+
+
+def test_compustat_annual_clean_inv_does_not_bridge_missing_assets() -> None:
+    funda = pd.DataFrame(
+        {
+            # Interleave firms to exercise the group boundary as well as A's missing observation.
+            "gvkey": ["A", "B", "A", "B", "A", "A"],
+            "datadate": pd.to_datetime(
+                [
+                    "2000-12-31",
+                    "2000-12-31",
+                    "2001-12-31",
+                    "2001-12-31",
+                    "2002-12-31",
+                    "2003-12-31",
+                ]
+            ),
+            "seq": [100.0, 50.0, 100.0, 50.0, 100.0, 100.0],
+            "revt": [20.0] * 6,
+            "at": [100.0, 50.0, np.nan, 55.0, 121.0, 133.1],
+        }
+    )
+
+    out = compustat_annual_clean(funda).set_index(["gvkey", "datadate"])
+
+    # A's missing 2001 assets make both adjacent growth rates unknown. In particular, 2002 must
+    # not become a spurious 21% change from the last observed 2000 value.
+    assert np.isnan(out.loc[("A", pd.Timestamp("2001-12-31")), "inv"])
+    assert np.isnan(out.loc[("A", pd.Timestamp("2002-12-31")), "inv"])
+    assert out.loc[("A", pd.Timestamp("2003-12-31")), "inv"] == pytest.approx(0.10)
+    # The independent, fully observed B history still computes normally.
+    assert out.loc[("B", pd.Timestamp("2001-12-31")), "inv"] == pytest.approx(0.10)
 
 
 def test_compustat_annual_clean_report_lag_is_a_recipe_param() -> None:

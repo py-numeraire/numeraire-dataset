@@ -8,6 +8,12 @@ Versions are tag-driven (`hatch-vcs`); the first tagged release will be `0.1.0`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Annual Compustat investment growth now preserves missing total assets instead of implicitly
+  forward-filling them. A missing observation leaves both adjacent growth rates missing, and the
+  clean-step version is bumped so prior cached recipes cannot be mistaken for the corrected output.
+
 ## [0.1.1] - 2026-07-07
 
 Documentation refresh only — no functional changes.
