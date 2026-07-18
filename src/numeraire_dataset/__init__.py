@@ -12,17 +12,27 @@ Ships code, not data. Two layers:
 from __future__ import annotations
 
 from numeraire_dataset.sources import (
+    FFPortfolioFrequency,
+    FFPortfolioSet,
     data_vintage,
     load_ff_factors,
+    load_ff_portfolio_view,
+    load_ff_portfolios,
     load_goyal_welch,
     load_gw_view,
+    to_multiasset_view,
     to_timeseries_view,
 )
 
 __all__ = [
+    "FFPortfolioFrequency",
+    "FFPortfolioSet",
     "data_vintage",
     "load_ff_factors",
+    "load_ff_portfolio_view",
+    "load_ff_portfolios",
     "load_goyal_welch",
     "load_gw_view",
+    "to_multiasset_view",
     "to_timeseries_view",
 ]

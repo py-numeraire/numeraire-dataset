@@ -8,6 +8,14 @@ Versions are tag-driven (`hatch-vcs`); the first tagged release will be `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- Public Ken French multi-asset loaders for the 10 Industry and 25 Size--Book-to-Market panels
+  (monthly or daily) plus the monthly momentum (Mom/WML) factor. `load_ff_portfolios` returns a
+  plain tidy frame; `load_ff_portfolio_view` and `to_multiasset_view` provide the lazy numeraire
+  bridge. Monthly returns are availability-stamped at month-end, and the returned `data_vintage`
+  records both the exact tidyfinance dataset/version and that normalization recipe.
+
 ### Fixed
 
 - Annual Compustat investment growth now preserves missing total assets instead of implicitly

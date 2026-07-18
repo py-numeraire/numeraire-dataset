@@ -11,9 +11,10 @@ consumes — so the cleaning is auditable and re-runnable, and no licensed data 
 inside a wheel.
 
 ```python
-from numeraire_dataset import load_ff_factors, load_gw_view
+from numeraire_dataset import load_ff_factors, load_ff_portfolio_view, load_gw_view
 
 ff = load_ff_factors()                       # tidy frame: date, mkt_excess, smb, hml, risk_free
+assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
 # feed `view` straight into numeraire's backtest; `vintage` stamps the run's provenance
 ```

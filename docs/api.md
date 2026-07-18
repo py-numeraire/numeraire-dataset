@@ -13,8 +13,11 @@ builder**.
    :nosignatures:
 
    load_ff_factors
+   load_ff_portfolios
+   load_ff_portfolio_view
    load_goyal_welch
    load_gw_view
+   to_multiasset_view
    to_timeseries_view
    data_vintage
 ```

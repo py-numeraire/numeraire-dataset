@@ -62,10 +62,12 @@ raw vendor files  ──build (this package)──▶  tidy point-in-time table 
 ## Usage
 
 ```python
-# Standard sources via tidyfinance (frames; + a view helper with the `numeraire` extra):
-from numeraire_dataset import load_ff_factors, load_gw_view
+# Standard sources via tidyfinance (frames; + view helpers with the `numeraire` extra):
+from numeraire_dataset import load_ff_factors, load_ff_portfolio_view, load_gw_view
 
 ff = load_ff_factors()                       # date, mkt_excess, smb, hml, risk_free  (decimals)
+assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
+# `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported.
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
 # → feed `view` straight into numeraire's backtest_forecast; `vintage` is the provenance stamp.
 
@@ -79,8 +81,9 @@ table = fredmd.build_table(paths, transform=True)   # tidy [reference, vintage, 
 ### Frame loaders vs. `*_view` helpers
 
 The split is intentional, not an oversight. **Frame loaders** (`load_ff_factors`,
-`load_goyal_welch`) return plain tidy `pandas` frames and carry **no `numeraire` dependency**, so
-they are usable on their own. The **`*_view` helpers** (`load_gw_view`, `zones.view`) add the
+`load_ff_portfolios`, `load_goyal_welch`) return plain tidy `pandas` frames and carry **no
+`numeraire` dependency**, so they are usable on their own. The **`*_view` helpers**
+(`load_ff_portfolio_view`, `load_gw_view`, `zones.view`) add the
 optional bridge into a `numeraire` view plus a `data_vintage` stamp, and only import `numeraire`
 lazily (install the `[numeraire]` extra). A frame loader is therefore a strict subset of the
 work a view helper does — the names differ because their return contracts and dependency footprints

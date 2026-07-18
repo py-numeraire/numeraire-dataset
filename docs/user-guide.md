@@ -10,23 +10,31 @@ The source loaders return tidy `pandas` frames with a `data_vintage` provenance 
 [tidyfinance](https://github.com/tidy-finance/py-tidyfinance), so there is no loader to hand-roll.
 
 ```python
-from numeraire_dataset import load_ff_factors, load_goyal_welch
+from numeraire_dataset import load_ff_factors, load_ff_portfolios, load_goyal_welch
 
 ff = load_ff_factors()          # date, mkt_excess, smb, hml, risk_free  (decimals)
+industry = load_ff_portfolios(portfolio_set="industry_10")  # date + ten decimal returns
 gw = load_goyal_welch()         # the Goyal–Welch predictor set
 ```
 
+`load_ff_portfolios` also supports `portfolio_set="size_bm_25"` and `"momentum"` (the Ken French
+Mom/WML factor). The two portfolio panels have monthly and daily releases; momentum uses its monthly
+release. Monthly observations are timestamped at month-end, when the return is realized, rather
+than at the source's month-start period label.
+
 ### Frame loaders vs. view helpers
 
-The split is intentional. **Frame loaders** (`load_ff_factors`, `load_goyal_welch`) return plain
-tidy frames and carry **no numeraire dependency**, so they are usable on their own. The **view
-helpers** (`load_gw_view`, `to_timeseries_view`) add the optional bridge into a numeraire
+The split is intentional. **Frame loaders** (`load_ff_factors`, `load_ff_portfolios`,
+`load_goyal_welch`) return plain tidy frames and carry **no numeraire dependency**, so they are
+usable on their own. The **view helpers** (`load_ff_portfolio_view`, `load_gw_view`,
+`to_multiasset_view`, `to_timeseries_view`) add the optional bridge into a numeraire
 {class}`~numeraire.core.data.TimeSeriesView` plus a `data_vintage` stamp, importing numeraire lazily
 (install the `[numeraire]` extra):
 
 ```python
-from numeraire_dataset import load_gw_view
+from numeraire_dataset import load_ff_portfolio_view, load_gw_view
 
+assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
 # view -> feed straight into numeraire's backtest; vintage -> the provenance string
 ```
