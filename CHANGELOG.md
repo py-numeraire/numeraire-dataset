@@ -10,6 +10,19 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Added
 
+- A strict path-only, never-download loader for a caller-obtained Daniel--Moskowitz momentum
+  archive. It validates the exact documented 12-member regular-file allowlist entirely in memory,
+  rejects paths/links/duplicates and unsafe size/compression/text-object envelopes, and requires a
+  frozen caller contract for the otherwise undocumented text delimiter/header/columns/date
+  format/units plus optional SHA/date/row pins. Paired canonical daily/monthly frames expose ten
+  decimal-return deciles and `wml = decile_10 - decile_1`; path-free provenance binds actual
+  archive, member, paired-member, all-member-manifest, and parser-contract hashes and never asserts
+  paper-exact identity on an incompletely pinned contract. Distribution exclusions and audit
+  canaries reject
+  all `.tar.gz` carriers and every documented raw member basename. Documentation makes explicit
+  that the archive contains no separate monthly market-total, daily market-excess, or risk-free
+  inputs required by the dynamic strategy. Secure source-path traversal requires POSIX `dir_fd`
+  and `O_NOFOLLOW`; unsupported platforms fail closed before reading.
 - Strict, memory-only loaders for the frozen 2025-02-16 Global-q HXZ factor release. The q4 loader
   validates the complete q5 carrier before selecting the original `R_MKT`, `R_ME`, `R_IA`, and
   `R_ROE` columns, explicitly excludes `R_EG`, and returns month-end decimal returns with RF. The

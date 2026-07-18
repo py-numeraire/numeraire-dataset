@@ -76,6 +76,7 @@ from numeraire_dataset import (
     load_hxz_q4_factors,
     load_hxz_q_factor_legs,
     load_aqr_bab_original,
+    load_daniel_moskowitz_momentum,
     load_pastor_stambaugh_historical_beta_portfolios,
     load_pastor_stambaugh_liquidity,
 )
@@ -89,6 +90,10 @@ q4 = load_hxz_q4_factors(start_date="1972-01-01", end_date="2012-12-31")
 q4_legs = load_hxz_q_factor_legs(start_date="1972-01-01", end_date="2012-12-31")
 # Caller-obtained AQR Original workbook: validated in memory, never copied or cached.
 bab_original = load_aqr_bab_original("/path/to/Betting-Against-Beta-Equity-Factors-Monthly.xlsx")
+# Caller-obtained Daniel--Moskowitz archive; `contract` explicitly pins its text layout + identity.
+dm_momentum = load_daniel_moskowitz_momentum(
+    "/path/to/DM_data_2014_02.tar.gz", contract=contract
+)
 # `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported
 # at monthly and daily frequencies.
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
@@ -156,6 +161,32 @@ calendar, full 1929-04--2012-03 U.S. range, and exact `0.00%` display format are
 underlying workbook values are already decimal returns—the percentage format is presentation—so
 the loader preserves them without dividing by 100. The workbook remains subject to
 [AQR's terms](https://www.aqr.com/terms-of-use) and is never included in package distributions.
+
+`load_daniel_moskowitz_momentum(path, contract=...)` is the corresponding path-only surface for a
+caller-obtained `DM_data_2014_02.tar.gz`. It never downloads, extracts, copies, or caches the
+archive. Every tar member must be one of the twelve exact root-level regular text files listed in
+the authors' [portfolio documentation](https://www.kentdaniel.net/data/momentum/mom_data.pdf);
+paths, links, devices, duplicate names, incomplete member sets, and unsafe size/compression
+or text-record/field envelopes are rejected. The public immutable
+`DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS` tuple exposes that allowlist for an external specification.
+Secure traversal of every local path component requires POSIX `dir_fd` and `O_NOFOLLOW` support;
+the loader fails closed before reading on platforms without those primitives.
+
+The documentation identifies member names and portfolio semantics, but not a reliable
+machine-readable delimiter/header/column layout. The loader therefore has no guessed parser
+default. A frozen `DanielMoskowitzArchiveContract` supplies separate daily and monthly
+`DanielMoskowitzMemberContract` values with the delimiter, header/data records, exact date and ten
+decile columns, date format, source unit, and optional expected SHA/date/row envelopes. The result's
+`daily` and `monthly` frames are canonical decimal simple returns:
+`date, decile_1, ..., decile_10, wml`, where `wml = decile_10 - decile_1`. Provenance records the
+actual archive/member hashes and never the local path. Without caller-pinned expected hashes, it
+explicitly does not establish a paper-exact identity.
+
+That archive contains momentum portfolios, counts, and market-equity summaries—not the separate
+market-state inputs used by the dynamic strategy. A paper reproduction must independently source
+and version monthly market **total** returns for the bear-state signal, daily market **excess**
+returns for market variance, and the relevant risk-free series. The loader does not relabel one as
+another or imply that the archive alone supports the dynamic-strategy tables.
 
 ### Large WRDS security panels
 

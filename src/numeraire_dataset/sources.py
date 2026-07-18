@@ -2,8 +2,9 @@
 
 tidyfinance (MIT) is the primary backend: Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP.
 Narrow direct-source adapters cover files whose exact author bytes matter for a reproduction:
-the U.S. daily momentum factor, the frozen Global-q HXZ release, and the paired Pastor--Stambaugh
-liquidity releases. They download only into memory and record content digests.
+the U.S. daily momentum factor, the frozen Global-q HXZ release, the paired Pastor--Stambaugh
+liquidity releases, and caller-supplied AQR and Daniel--Moskowitz carriers. Downloading adapters use
+memory only; path-only adapters never download or persist source bytes. All record content digests.
 These loaders return **tidy frames** (the package convention — see
 :mod:`numeraire_dataset.builders` for the vintage-aware FRED-MD builder that tidyfinance does not
 cover). Strict source frames attach inspectable provenance; view helpers return their
@@ -26,7 +27,13 @@ import numpy as np
 import pandas as pd
 import tidyfinance as tf
 
-from numeraire_dataset import _aqr_bab, _global_q, _ken_french, _pastor_stambaugh
+from numeraire_dataset import (
+    _aqr_bab,
+    _daniel_moskowitz,
+    _global_q,
+    _ken_french,
+    _pastor_stambaugh,
+)
 
 if TYPE_CHECKING:
     from numeraire.core.data import TimeSeriesView
@@ -40,6 +47,15 @@ PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL = (
 AQR_BAB_ORIGINAL_PAGE = _aqr_bab.AQR_BAB_ORIGINAL_PAGE
 AQR_TERMS_URL = _aqr_bab.AQR_TERMS_URL
 HXZ_Q4_FACTOR_COLUMNS = _global_q.HXZ_Q4_FACTOR_COLUMNS
+DANIEL_MOSKOWITZ_DATA_PAGE = _daniel_moskowitz.DANIEL_MOSKOWITZ_DATA_PAGE
+DANIEL_MOSKOWITZ_DOCUMENTATION_URL = _daniel_moskowitz.DANIEL_MOSKOWITZ_DOCUMENTATION_URL
+DANIEL_MOSKOWITZ_ARCHIVE_FILENAME = _daniel_moskowitz.DANIEL_MOSKOWITZ_ARCHIVE_FILENAME
+DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS = _daniel_moskowitz.DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS
+DANIEL_MOSKOWITZ_DAILY_TOTAL_MEMBER = _daniel_moskowitz.DANIEL_MOSKOWITZ_DAILY_TOTAL_MEMBER
+DANIEL_MOSKOWITZ_MONTHLY_TOTAL_MEMBER = _daniel_moskowitz.DANIEL_MOSKOWITZ_MONTHLY_TOTAL_MEMBER
+DanielMoskowitzMemberContract = _daniel_moskowitz.DanielMoskowitzMemberContract
+DanielMoskowitzArchiveContract = _daniel_moskowitz.DanielMoskowitzArchiveContract
+DanielMoskowitzMomentumData = _daniel_moskowitz.DanielMoskowitzMomentumData
 
 _PROVENANCE_ATTR = "numeraire_dataset:provenance"
 
@@ -495,6 +511,51 @@ def load_aqr_bab_original(
         end_date=end_date,
     )
     return _stamp_provenance(frame, provenance)
+
+
+def load_daniel_moskowitz_momentum(
+    path: str | Path,
+    *,
+    contract: DanielMoskowitzArchiveContract,
+) -> DanielMoskowitzMomentumData:
+    """Load caller-supplied Daniel--Moskowitz daily/monthly momentum deciles.
+
+    This is a **path-only, never-download** adapter for ``DM_data_2014_02.tar.gz``. It reads the
+    compressed file once, validates every member in memory, and never extracts, copies, caches, or
+    persists archive bytes. The tar envelope must contain exactly the twelve root-level regular
+    text files documented by the authors; unexpected paths, links, devices, duplicate names, and
+    unsafe size/compression or text-record/field envelopes fail closed.
+    Secure traversal of every source-path component requires POSIX ``dir_fd`` and ``O_NOFOLLOW``
+    support; platforms without those primitives fail closed before reading the archive.
+
+    The authors document member names and portfolio semantics but not a machine-readable
+    delimiter, header, or column layout. A frozen :class:`DanielMoskowitzArchiveContract` is
+    therefore required: callers explicitly name date/decile columns, date formats, units,
+    data-record bounds, and any expected SHA/date/row identity envelope. No paper-exact columns are
+    guessed. Both returned frames have exactly ``date, decile_1, ..., decile_10, wml``; returns are
+    decimal simple returns
+    and ``wml`` is the documented long-decile-10 minus short-decile-1 arithmetic. Monthly dates are
+    normalized to month-end, monthly continuity is required, daily trading dates remain untouched,
+    and the paired members must cover exactly the same months.
+
+    :func:`frame_provenance` on either frame records the actual archive SHA-256, selected and paired
+    member names/SHA-256 values, an all-member manifest digest, parser-contract hash, unit recipe,
+    date/row envelope, and ``redistributable=false`` without retaining the local path. Unless the
+    caller supplies expected archive/member hashes, provenance labels identity as recorded but not
+    fully caller-pinned; the loader never establishes a paper-exact claim by itself.
+
+    The archive supplies momentum portfolios only. It does **not** supply the separate monthly
+    market total return, daily market excess return, or risk-free series needed to build the paper's
+    panic-state and conditional-moment inputs. Those must come from separately versioned sources.
+    """
+    parsed, daily_provenance, monthly_provenance = _daniel_moskowitz.load_archive(
+        path,
+        contract=contract,
+    )
+    return DanielMoskowitzMomentumData(
+        daily=_stamp_provenance(parsed.daily, daily_provenance),
+        monthly=_stamp_provenance(parsed.monthly, monthly_provenance),
+    )
 
 
 def load_hxz_q4_factors(

@@ -21,6 +21,7 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    load_pastor_stambaugh_liquidity
    load_pastor_stambaugh_historical_beta_portfolios
    load_aqr_bab_original
+   load_daniel_moskowitz_momentum
    load_goyal_welch
    load_gw_view
    to_multiasset_view
@@ -34,6 +35,15 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL
    AQR_BAB_ORIGINAL_PAGE
    AQR_TERMS_URL
+   DanielMoskowitzMemberContract
+   DanielMoskowitzArchiveContract
+   DanielMoskowitzMomentumData
+   DANIEL_MOSKOWITZ_ARCHIVE_FILENAME
+   DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS
+   DANIEL_MOSKOWITZ_DAILY_TOTAL_MEMBER
+   DANIEL_MOSKOWITZ_MONTHLY_TOTAL_MEMBER
+   DANIEL_MOSKOWITZ_DATA_PAGE
+   DANIEL_MOSKOWITZ_DOCUMENTATION_URL
 ```
 
 ## Builders — FRED-MD

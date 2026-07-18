@@ -74,6 +74,11 @@ source = "vcs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/numeraire_dataset"]
+exclude = [
+  "**/*.tar.gz",
+  "**/d_m_pt_*.txt",
+  "**/m_m_pt_*.txt",
+]
 
 [tool.hatch.build.targets.sdist]
 # Hatch does not consult docs/.gitignore when building from a working tree. Never package local
@@ -88,6 +93,9 @@ exclude = [
   "**/*.xls",
   "**/*.xlsx",
   "**/*.xlsm",
+  "**/*.tar.gz",
+  "**/d_m_pt_*.txt",
+  "**/m_m_pt_*.txt",
   "**/q5_factors_monthly_2024.csv",
   "**/benportf_me_ia_roe_monthly_2024.csv",
 ]

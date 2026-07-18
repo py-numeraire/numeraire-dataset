@@ -111,12 +111,49 @@ that time. The downloadable portfolios are sorted on **historical** liquidity be
 download cannot support a Table 6 exact-reproduction claim. It can support a current-vintage run of
 the historical-beta design and comparisons with the paper's Table 8, with vintage drift disclosed.
 
+### Daniel--Moskowitz local momentum archive
+
+`load_daniel_moskowitz_momentum(path, contract=...)` accepts only a local caller-obtained
+`DM_data_2014_02.tar.gz`; it performs no download, discovery, extraction, copy, or cache write. The
+archive must contain exactly the twelve root-level regular files documented by the authors.
+`DANIEL_MOSKOWITZ_ARCHIVE_MEMBERS` exposes the immutable name allowlist. Path traversal, links,
+devices, duplicate/unexpected names, incomplete member sets, and compressed/uncompressed size or
+ratio violations fail before parsing. Bounded physical-line, parsed-record, column, aggregate-field,
+and record-length counts prevent a small text carrier from amplifying into unbounded Python objects.
+Secure traversal of every source-path component requires POSIX `dir_fd` and `O_NOFOLLOW` support;
+platforms without those primitives fail closed before any archive bytes are read.
+
+There is deliberately no built-in text-layout guess. The public source documentation establishes
+the filenames and portfolio meaning, but not a machine-readable delimiter, header, and column
+order. Supply a frozen `DanielMoskowitzArchiveContract` containing distinct daily and monthly
+`DanielMoskowitzMemberContract` values. Each member contract declares:
+
+- the exact allowlisted member, delimiter and text encoding (`whitespace` means ASCII whitespace);
+- zero-based non-empty header/data record bounds;
+- the date column, ten ordered decile-return columns, and explicit date format;
+- source units (`decimal` or percentage points); and
+- optional expected archive/member SHA-256, first/last date, row count, or exact date sequence.
+
+The paired result has `daily` and `monthly` frames with exactly
+`date, decile_1, ..., decile_10, wml`. Returns are decimal simple returns, `wml` is decile 10 minus
+decile 1, monthly dates are month-end and gap-free, daily dates remain the source trading dates, and
+the two members must cover the same calendar months. An optional alignment tolerance can require
+daily deciles to compound back to the monthly deciles. `frame_provenance` records actual archive,
+member, paired-member, all-member-manifest, and parser-contract hashes without recording the local
+path. Unless expected hashes were supplied, identity is marked as recorded but incompletely pinned;
+the loader itself never makes a paper-exact claim.
+
+The archive does not contain the dynamic strategy's market-state inputs. Source monthly market
+**total** returns, daily market **excess** returns, and risk-free rates separately and retain their
+own provenance. In particular, do not use excess returns for the 24-month bear signal or total
+returns for the 126-session market-variance input.
+
 ### Frame loaders vs. view helpers
 
 The split is intentional. **Frame loaders** (`load_ff_factors`, `load_ff_momentum`,
-`load_ff_portfolios`, `load_goyal_welch`, the HXZ loaders, and the Pastor--Stambaugh loaders) return
-plain tidy frames and carry **no numeraire
-dependency**, so they are usable on their own. The **view helpers** (`load_ff_portfolio_view`,
+`load_ff_portfolios`, `load_goyal_welch`, the HXZ loaders, the Pastor--Stambaugh loaders, and the
+Daniel--Moskowitz archive loader) return plain tidy frames and carry **no numeraire dependency**,
+so they are usable on their own. The **view helpers** (`load_ff_portfolio_view`,
 `load_gw_view`, `to_multiasset_view`, `to_timeseries_view`) add the optional bridge into a numeraire
 {class}`~numeraire.core.data.TimeSeriesView` plus a `data_vintage` stamp, importing numeraire lazily
 (install the `[numeraire]` extra):

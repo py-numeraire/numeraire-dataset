@@ -11,8 +11,21 @@ from pathlib import Path, PurePosixPath
 
 _CACHE_PARTS = frozenset({".cache", ".pytest_cache", ".ruff_cache", "__pycache__"})
 _RESTRICTED_SPREADSHEET_SUFFIXES = (".xls", ".xlsx", ".xlsm")
+_RESTRICTED_ARCHIVE_SUFFIXES = (".tar.gz",)
 _NONREDISTRIBUTABLE_BASENAMES = frozenset(
     {
+        "d_m_pt_ind.txt",
+        "d_m_pt_nyse_ind.txt",
+        "d_m_pt_nyse_res.txt",
+        "d_m_pt_nyse_tot.txt",
+        "d_m_pt_res.txt",
+        "d_m_pt_tot.txt",
+        "m_m_pt_ind.txt",
+        "m_m_pt_nyse_ind.txt",
+        "m_m_pt_nyse_res.txt",
+        "m_m_pt_nyse_tot.txt",
+        "m_m_pt_res.txt",
+        "m_m_pt_tot.txt",
         "q5_factors_monthly_2024.csv",
         "benportf_me_ia_roe_monthly_2024.csv",
     }
@@ -38,6 +51,7 @@ def _is_forbidden(name: str) -> bool:
         or bool(_CACHE_PARTS.intersection(parts))
         or (bool(parts) and (parts[-1] == "_meta.json" or parts[-1].endswith(".parquet")))
         or (bool(parts) and parts[-1].casefold().endswith(_RESTRICTED_SPREADSHEET_SUFFIXES))
+        or (bool(parts) and parts[-1].casefold().endswith(_RESTRICTED_ARCHIVE_SUFFIXES))
         or (bool(parts) and parts[-1].casefold() in _NONREDISTRIBUTABLE_BASENAMES)
     )
 

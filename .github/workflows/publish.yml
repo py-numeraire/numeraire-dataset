@@ -44,6 +44,9 @@ jobs:
           touch .cache/archive-exclude-canary raw/source/vintage/_meta.json
           touch raw/source/vintage/data.parquet
           touch archive-exclude-canary.xlsx
+          touch DM_data_2014_02.tar.gz d_m_pt_tot.txt m_m_pt_tot.txt
+          touch src/numeraire_dataset/DM_data_2014_02.tar.gz
+          touch src/numeraire_dataset/d_m_pt_tot.txt src/numeraire_dataset/m_m_pt_tot.txt
           touch q5_factors_monthly_2024.csv benportf_me_ia_roe_monthly_2024.csv
           uv build
       - name: Check distributions
