@@ -25,9 +25,10 @@ pip install "numeraire-dataset[aqr]"        # + strict parsing of your local AQR
 - **`sources`** — [**tidyfinance**](https://github.com/tidy-finance/py-tidyfinance) (MIT) is the
   primary backend for standard sources (Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP).
   Thin loaders return tidy frames (+ an optional point-in-time view helper) with `data_vintage`
-  provenance. Narrow direct-source adapters download the official Ken French daily Mom CSV and
-  the paired Pastor--Stambaugh author files when exact source bytes matter; their provenance
-  includes content SHA-256 rather than pretending to be a tidyfinance vintage.
+  provenance. Narrow direct-source adapters download the official Ken French daily Mom CSV, the
+  frozen Global-q HXZ release, and the paired Pastor--Stambaugh author files when exact source bytes
+  matter; their provenance includes content SHA-256 rather than pretending to be a tidyfinance
+  vintage.
 - **`builders`** — self-built ETL for what tidyfinance does *not* cover: **vintage-aware FRED-MD**
   (reference period × vintage × series, tcodes applied at build time) and, with your own
   credentials, WRDS panels. (The FRED-MD vintage/tcode design is a candidate to upstream into
@@ -72,6 +73,8 @@ from numeraire_dataset import (
     load_ff_momentum,
     load_ff_portfolio_view,
     load_gw_view,
+    load_hxz_q4_factors,
+    load_hxz_q_factor_legs,
     load_aqr_bab_original,
     load_pastor_stambaugh_historical_beta_portfolios,
     load_pastor_stambaugh_liquidity,
@@ -82,6 +85,8 @@ assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
 daily_mom = load_ff_momentum(freq="daily")  # official trading-day dates; percent -> decimal
 liquidity = load_pastor_stambaugh_liquidity()
 liq_deciles = load_pastor_stambaugh_historical_beta_portfolios()
+q4 = load_hxz_q4_factors(start_date="1972-01-01", end_date="2012-12-31")
+q4_legs = load_hxz_q_factor_legs(start_date="1972-01-01", end_date="2012-12-31")
 # Caller-obtained AQR Original workbook: validated in memory, never copied or cached.
 bab_original = load_aqr_bab_original("/path/to/Betting-Against-Beta-Equity-Factors-Monthly.xlsx")
 # `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported
@@ -99,7 +104,8 @@ table = fredmd.build_table(paths, transform=True)   # tidy [reference, vintage, 
 ### Frame loaders vs. `*_view` helpers
 
 The split is intentional, not an oversight. **Frame loaders** (`load_ff_factors`,
-`load_ff_momentum`, `load_ff_portfolios`, `load_goyal_welch`, and the Pastor--Stambaugh loaders)
+`load_ff_momentum`, `load_ff_portfolios`, `load_goyal_welch`, the HXZ loaders, and the
+Pastor--Stambaugh loaders)
 return plain tidy `pandas` frames and
 carry **no `numeraire` dependency**, so they are usable on their own. The **`*_view` helpers**
 (`load_ff_portfolio_view`, `load_gw_view`, `zones.view`) add the
@@ -114,6 +120,21 @@ zip directly into memory, validates its header/footer and values, and never writ
 Use `frame_provenance(frame)` or `frame_data_vintage(frame)` to retrieve the official URL, source
 as-of timestamp, parse recipe, and SHA-256 digest. Source returns remain subject to the Data
 Library's copyright and terms; this package distributes only loader code.
+
+The HXZ loaders are fixed-release exceptions for
+[Hou, Xue, and Zhang (2015)](https://doi.org/10.1093/rfs/hhu068). They fetch the two official
+[Global-q factor files](https://global-q.org/factors.html) for the 2025-02-16 release directly into
+memory, require their published byte counts, row counts, and SHA-256 digests, and validate the full
+1967-01--2024-12 calendar before slicing. `load_hxz_q4_factors()` returns exactly
+`date, risk_free, mkt_excess, me, ia, roe`: its q5 carrier's `R_EG` column is validated but excluded
+from the original 2015 q4 model. `load_hxz_q_factor_legs()` returns the complete monthly 2x3x3
+size/investment/profitability grid and preserves both total (`ret_vw`) and ex-dividend (`retx_vw`)
+value-weighted returns. Official return columns are percent and both loaders convert them to
+decimals. Redirects must remain on HTTPS `global-q.org`; no mirror, cache, or raw-file distribution
+is used. Global-q states no explicit redistribution licence for these CSVs, so package distributions
+contain loader code only and provenance marks the source bytes non-redistributable.
+The 1967--1971 observations are the current Global-q release's backward extension; reproducing the
+paper's reported sample still requires an explicit 1972-01--2012-12 slice, as in the example above.
 
 The two Pastor--Stambaugh loaders likewise fetch only into memory from the year-stamped
 [official author files](https://faculty.chicagobooth.edu/lubos-pastor/data). They validate the

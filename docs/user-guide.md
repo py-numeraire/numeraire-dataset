@@ -18,6 +18,8 @@ from numeraire_dataset import (
     load_ff_momentum,
     load_ff_portfolios,
     load_goyal_welch,
+    load_hxz_q4_factors,
+    load_hxz_q_factor_legs,
     load_pastor_stambaugh_historical_beta_portfolios,
     load_pastor_stambaugh_liquidity,
 )
@@ -28,6 +30,8 @@ daily_mom = load_ff_momentum(freq="daily")                  # date + canonical d
 gw = load_goyal_welch()         # the Goyal–Welch predictor set
 liquidity = load_pastor_stambaugh_liquidity()
 liq_deciles = load_pastor_stambaugh_historical_beta_portfolios()
+q4 = load_hxz_q4_factors(start_date="1972-01-01", end_date="2012-12-31")
+q4_legs = load_hxz_q_factor_legs(start_date="1972-01-01", end_date="2012-12-31")
 ```
 
 `load_ff_portfolios` also supports `portfolio_set="size_bm_25"` and `"momentum"` (the Ken French
@@ -50,6 +54,28 @@ as-of timestamp, content SHA-256, and parsing recipe; `frame_data_vintage(daily_
 non-secret source-vintage prefix of the value returned by
 `load_ff_portfolio_view(portfolio_set="momentum", freq="daily")`; the latter appends its
 complete-case view recipe.
+
+### Hou--Xue--Zhang q-factor release
+
+`load_hxz_q4_factors` and `load_hxz_q_factor_legs` are strict, memory-only adapters for the
+[official Global-q release](https://global-q.org/factors.html) supporting
+[Hou, Xue, and Zhang (2015)](https://doi.org/10.1093/rfs/hhu068). Both pin the 2025-02-16 source
+bytes, validate the complete 1967-01--2024-12 release before an inclusive date slice, convert the
+source's percent returns to decimals, and accept redirects only to HTTPS `global-q.org`. No source
+CSV is cached or packaged; provenance records the fixed URL/release/SHA, parser and unit recipe,
+full and selected row counts, and `redistributable=false`.
+
+The release's 1967--1971 observations are a backward extension relative to the paper. Use the
+explicit 1972-01--2012-12 bounds shown above when reproducing the paper sample; omitting bounds
+deliberately returns the complete current release instead.
+
+The current factor file is a q5 carrier. The original HXZ model is deliberately frozen as
+`HXZ_Q4_FACTOR_COLUMNS = ("mkt_excess", "me", "ia", "roe")`: the parser validates `R_EG` but
+does not expose it through `load_hxz_q4_factors`. The output has exactly
+`date, risk_free, mkt_excess, me, ia, roe`, with month-end timestamps. The legs output has one row
+for every monthly `(rank_me, rank_ia, rank_roe)` cell in the 2x3x3 grid, positive `nstocks`, and
+decimal `ret_vw` / `retx_vw`. Use `ret_vw` when rebuilding the published factors; `retx_vw` is
+retained so the dividend convention remains auditable.
 
 ### Pastor--Stambaugh liquidity releases
 
@@ -88,8 +114,8 @@ the historical-beta design and comparisons with the paper's Table 8, with vintag
 ### Frame loaders vs. view helpers
 
 The split is intentional. **Frame loaders** (`load_ff_factors`, `load_ff_momentum`,
-`load_ff_portfolios`, `load_goyal_welch`, and the Pastor--Stambaugh loaders) return plain tidy frames
-and carry **no numeraire
+`load_ff_portfolios`, `load_goyal_welch`, the HXZ loaders, and the Pastor--Stambaugh loaders) return
+plain tidy frames and carry **no numeraire
 dependency**, so they are usable on their own. The **view helpers** (`load_ff_portfolio_view`,
 `load_gw_view`, `to_multiasset_view`, `to_timeseries_view`) add the optional bridge into a numeraire
 {class}`~numeraire.core.data.TimeSeriesView` plus a `data_vintage` stamp, importing numeraire lazily

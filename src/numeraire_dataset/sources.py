@@ -2,8 +2,8 @@
 
 tidyfinance (MIT) is the primary backend: Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP.
 Narrow direct-source adapters cover files whose exact author bytes matter for a reproduction:
-the U.S. daily momentum factor and the paired Pastor--Stambaugh liquidity releases. They download
-only into memory and record content digests.
+the U.S. daily momentum factor, the frozen Global-q HXZ release, and the paired Pastor--Stambaugh
+liquidity releases. They download only into memory and record content digests.
 These loaders return **tidy frames** (the package convention — see
 :mod:`numeraire_dataset.builders` for the vintage-aware FRED-MD builder that tidyfinance does not
 cover). Strict source frames attach inspectable provenance; view helpers return their
@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 import tidyfinance as tf
 
-from numeraire_dataset import _aqr_bab, _ken_french, _pastor_stambaugh
+from numeraire_dataset import _aqr_bab, _global_q, _ken_french, _pastor_stambaugh
 
 if TYPE_CHECKING:
     from numeraire.core.data import TimeSeriesView
@@ -39,6 +39,7 @@ PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL = (
 )
 AQR_BAB_ORIGINAL_PAGE = _aqr_bab.AQR_BAB_ORIGINAL_PAGE
 AQR_TERMS_URL = _aqr_bab.AQR_TERMS_URL
+HXZ_Q4_FACTOR_COLUMNS = _global_q.HXZ_Q4_FACTOR_COLUMNS
 
 _PROVENANCE_ATTR = "numeraire_dataset:provenance"
 
@@ -492,6 +493,59 @@ def load_aqr_bab_original(
         series=series,
         start_date=start_date,
         end_date=end_date,
+    )
+    return _stamp_provenance(frame, provenance)
+
+
+def load_hxz_q4_factors(
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    timeout: float = 30.0,
+) -> pd.DataFrame:
+    """Official Hou--Xue--Zhang q4 factors as month-end decimal returns.
+
+    The returned columns are exactly ``date, risk_free, mkt_excess, me, ia, roe``.  The official
+    file is now a q5 carrier, but this loader explicitly selects the original 2015 model's
+    :data:`HXZ_Q4_FACTOR_COLUMNS` and excludes ``R_EG``.  It validates the complete 1967-01 through
+    2024-12 release before applying inclusive ``start_date`` / ``end_date`` bounds, and converts the
+    source's percent values to decimals.
+
+    The loader is frozen to the byte identity of Global-q's 2025-02-16 release.  It downloads the
+    official HTTPS CSV once into memory, follows redirects only within ``global-q.org``, and writes
+    no cache.  Provenance records the fixed source URL, release date, SHA-256, complete and selected
+    row counts, unit conversion, q5 carrier, q4 selection, and explicit ``R_EG`` exclusion.  The
+    source page states no redistribution licence, so only loader code—not source bytes—is shipped.
+    """
+    frame, provenance = _global_q.load_q4_factors(
+        start_date=start_date,
+        end_date=end_date,
+        timeout=timeout,
+    )
+    return _stamp_provenance(frame, provenance)
+
+
+def load_hxz_q_factor_legs(
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    timeout: float = 30.0,
+) -> pd.DataFrame:
+    """Official HXZ 2x3x3 size/investment/profitability portfolios in decimal returns.
+
+    Each month has all 18 ``rank_me`` x ``rank_ia`` x ``rank_roe`` cells, with positive ``nstocks``
+    and value-weighted total / ex-dividend returns in ``ret_vw`` / ``retx_vw``.  The full 1967-01
+    through 2024-12 grid, unique keys, finite values, and percent units are validated before any
+    inclusive date slice is selected.  Use ``ret_vw`` to rebuild the original q-factor legs.
+
+    Like :func:`load_hxz_q4_factors`, this is a memory-only adapter pinned to the official
+    2025-02-16 Global-q release.  Inspect :func:`frame_provenance` for its URL, SHA-256, parser and
+    unit recipe, full/selected row counts, and non-redistributable-source marker.
+    """
+    frame, provenance = _global_q.load_q_factor_legs(
+        start_date=start_date,
+        end_date=end_date,
+        timeout=timeout,
     )
     return _stamp_provenance(frame, provenance)
 

@@ -16,6 +16,8 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    load_ff_momentum
    load_ff_portfolios
    load_ff_portfolio_view
+   load_hxz_q4_factors
+   load_hxz_q_factor_legs
    load_pastor_stambaugh_liquidity
    load_pastor_stambaugh_historical_beta_portfolios
    load_aqr_bab_original
@@ -26,6 +28,7 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    data_vintage
    frame_data_vintage
    frame_provenance
+   HXZ_Q4_FACTOR_COLUMNS
    KEN_FRENCH_DAILY_MOMENTUM_URL
    PASTOR_STAMBAUGH_LIQUIDITY_URL
    PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL

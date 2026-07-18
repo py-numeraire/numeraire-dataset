@@ -49,5 +49,6 @@ jobs:
           touch .cache/archive-exclude-canary raw/source/vintage/_meta.json
           touch raw/source/vintage/data.parquet
           touch archive-exclude-canary.xlsx
+          touch q5_factors_monthly_2024.csv benportf_me_ia_roe_monthly_2024.csv
           uv build
           uv run --no-project python scripts/audit_dist.py dist/*

@@ -15,6 +15,7 @@ from __future__ import annotations
 from numeraire_dataset.sources import (
     AQR_BAB_ORIGINAL_PAGE,
     AQR_TERMS_URL,
+    HXZ_Q4_FACTOR_COLUMNS,
     KEN_FRENCH_DAILY_MOMENTUM_URL,
     PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL,
     PASTOR_STAMBAUGH_LIQUIDITY_URL,
@@ -31,6 +32,8 @@ from numeraire_dataset.sources import (
     load_ff_portfolios,
     load_goyal_welch,
     load_gw_view,
+    load_hxz_q4_factors,
+    load_hxz_q_factor_legs,
     load_pastor_stambaugh_historical_beta_portfolios,
     load_pastor_stambaugh_liquidity,
     to_multiasset_view,
@@ -40,6 +43,7 @@ from numeraire_dataset.sources import (
 __all__ = [
     "AQR_BAB_ORIGINAL_PAGE",
     "AQR_TERMS_URL",
+    "HXZ_Q4_FACTOR_COLUMNS",
     "KEN_FRENCH_DAILY_MOMENTUM_URL",
     "PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL",
     "PASTOR_STAMBAUGH_LIQUIDITY_URL",
@@ -56,6 +60,8 @@ __all__ = [
     "load_ff_portfolios",
     "load_goyal_welch",
     "load_gw_view",
+    "load_hxz_q4_factors",
+    "load_hxz_q_factor_legs",
     "load_pastor_stambaugh_historical_beta_portfolios",
     "load_pastor_stambaugh_liquidity",
     "to_multiasset_view",

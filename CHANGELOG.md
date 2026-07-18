@@ -10,6 +10,14 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Added
 
+- Strict, memory-only loaders for the frozen 2025-02-16 Global-q HXZ factor release. The q4 loader
+  validates the complete q5 carrier before selecting the original `R_MKT`, `R_ME`, `R_IA`, and
+  `R_ROE` columns, explicitly excludes `R_EG`, and returns month-end decimal returns with RF. The
+  companion loader requires all 18 size/investment/profitability cells in every month and retains
+  positive stock counts plus value-weighted total and ex-dividend returns. Both pin official URL,
+  byte/line count, SHA-256, full 1967-01--2024-12 calendar, schema, finite values, and percent-to-
+  decimal conversion before applying a date slice; redirects stay on HTTPS `global-q.org`, source
+  bytes remain in memory, and path-free provenance marks the files non-redistributable.
 - A method-neutral, partitioned daily-WRDS equity collection for security-level reproductions. It
   caches 64 stable `permno` buckets by default through the existing immutable raw-zone protocol,
   keeps CRSP DSI value-weighted market and daily Fama--French RF as separate inputs, publishes only
