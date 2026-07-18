@@ -29,7 +29,9 @@ Sources
 : [tidyfinance](https://github.com/tidy-finance/py-tidyfinance)-primary loaders for standard sources
   (Fama–French, Goyal–Welch, and more) — thin functions returning tidy frames, with an optional
   point-in-time view helper that bridges into numeraire. The documented daily-Mom coverage gap uses
-  the official Ken French zip directly and pins its content digest.
+  the official Ken French zip directly and pins its content digest. Paired Pastor--Stambaugh
+  loaders likewise pin exact official author bytes and explicitly mark those revised histories as
+  non-PIT snapshots.
 
 Builders
 : self-built ETL for what tidyfinance does not cover — a **vintage-aware FRED-MD** builder

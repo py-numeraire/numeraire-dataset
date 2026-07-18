@@ -22,6 +22,7 @@ from numeraire_dataset.sources import (
     KEN_FRENCH_DAILY_MOMENTUM_URL,
     frame_data_vintage,
     frame_provenance,
+    load_ff_factors,
     load_ff_momentum,
     load_ff_portfolio_view,
     load_ff_portfolios,
@@ -66,6 +67,18 @@ def _synthetic_momentum(n: int = 12) -> pd.DataFrame:
         {
             "date": pd.date_range("2000-01-01", periods=n, freq="MS"),
             "Mom": np.linspace(-0.02, 0.04, n),
+        }
+    )
+
+
+def _synthetic_factors(n: int = 3) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "date": pd.date_range("2000-01-01", periods=n, freq="MS"),
+            "mkt_excess": np.linspace(-0.02, 0.02, n),
+            "smb": np.linspace(0.01, -0.01, n),
+            "hml": np.linspace(-0.01, 0.03, n),
+            "risk_free": np.full(n, 0.003),
         }
     )
 
@@ -129,6 +142,102 @@ def test_load_gw_view_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     view, vintage = load_gw_view(freq="monthly")
     assert view.feature_names == ["dp", "tbl"]
     assert vintage.startswith("tidyfinance:macro_predictors_monthly@")
+
+
+@pytest.mark.parametrize("freq", ["monthly", "daily"])
+def test_load_ff_factors_normalizes_calendar_and_stamps_provenance(
+    monkeypatch: pytest.MonkeyPatch, freq: str
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def _download(**kwargs: object) -> pd.DataFrame:
+        calls.append(kwargs)
+        return _synthetic_factors()
+
+    monkeypatch.setattr(sources.tf, "download_data", _download)
+    frame = load_ff_factors(freq=cast(Any, freq), start_date="2000-01-01", end_date="2000-03-31")
+
+    assert calls == [
+        {
+            "domain": "Fama-French",
+            "dataset": (
+                "Fama/French 3 Factors" if freq == "monthly" else "Fama/French 3 Factors [Daily]"
+            ),
+            "start_date": "2000-01-01",
+            "end_date": "2000-03-31",
+        }
+    ]
+    expected_dates = _synthetic_factors()["date"]
+    expected_recipe = "source-date-complete-v1"
+    if freq == "monthly":
+        expected_dates = expected_dates.dt.to_period("M").dt.to_timestamp("M")
+        expected_recipe = "availability-month-end-complete-v1"
+    pd.testing.assert_series_equal(frame["date"], expected_dates, check_names=False)
+    assert frame.columns.tolist() == ["date", "mkt_excess", "smb", "hml", "risk_free"]
+    provenance = frame_provenance(frame)
+    assert provenance["backend"] == "tidyfinance"
+    assert provenance["dataset"] == (
+        "Fama/French 3 Factors" if freq == "monthly" else "Fama/French 3 Factors [Daily]"
+    )
+    assert provenance["recipe"] == expected_recipe
+    assert "content_sha256" not in provenance
+
+
+def test_load_ff_factors_applies_midmonth_bounds_after_month_end_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def _download(**kwargs: object) -> pd.DataFrame:
+        calls.append(kwargs)
+        return _synthetic_factors()
+
+    monkeypatch.setattr(sources.tf, "download_data", _download)
+    frame = load_ff_factors(
+        freq="monthly",
+        start_date="2000-01-15",
+        end_date="2000-02-15",
+    )
+
+    assert calls == [
+        {
+            "domain": "Fama-French",
+            "dataset": "Fama/French 3 Factors",
+            "start_date": "2000-01-01",
+            "end_date": "2000-02-29",
+        }
+    ]
+    assert frame["date"].tolist() == [pd.Timestamp("2000-01-31")]
+    provenance = frame_provenance(frame)
+    assert provenance["requested_start_date"] == "2000-01-15"
+    assert provenance["requested_end_date"] == "2000-02-15"
+    assert provenance["backend_query_start_date"] == "2000-01-01"
+    assert provenance["backend_query_end_date"] == "2000-02-29"
+    assert provenance["selected_start_date"] == "2000-01-31"
+    assert provenance["selected_end_date"] == "2000-01-31"
+    assert provenance["selected_rows"] == "1"
+
+
+def test_load_ff_factors_rejects_unknown_frequency_or_malformed_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="unknown freq"):
+        load_ff_factors(freq=cast(Any, "weekly"))
+    with pytest.raises(ValueError, match="start_date must not be after"):
+        load_ff_factors(start_date="2000-02-01", end_date="2000-01-31")
+    with pytest.raises(ValueError, match="timezone-naive"):
+        load_ff_factors(start_date="2000-01-01T00:00:00Z")
+
+    missing = _synthetic_factors()
+    missing.loc[1, "risk_free"] = np.nan
+    monkeypatch.setattr(sources.tf, "download_data", lambda **_: missing)
+    with pytest.raises(ValueError, match="missing factor values"):
+        load_ff_factors()
+
+    wrong_schema = _synthetic_factors().rename(columns={"risk_free": "rf"})
+    monkeypatch.setattr(sources.tf, "download_data", lambda **_: wrong_schema)
+    with pytest.raises(ValueError, match="must contain exactly"):
+        load_ff_factors()
 
 
 @pytest.mark.parametrize(
@@ -372,6 +481,26 @@ def test_monthly_momentum_provenance_is_honestly_tidyfinance(
     )
 
 
+def test_monthly_momentum_prepares_download_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = sources._prepare_ff_portfolios
+    calls = 0
+
+    def _tracked_prepare(*args: object, **kwargs: object) -> pd.DataFrame:
+        nonlocal calls
+        calls += 1
+        return original(*args, **cast(Any, kwargs))
+
+    monkeypatch.setattr(sources.tf, "download_data", lambda **_: _synthetic_momentum())
+    monkeypatch.setattr(sources, "_prepare_ff_portfolios", _tracked_prepare)
+
+    frame = load_ff_momentum(freq="monthly")
+
+    assert frame.columns.tolist() == ["date", "mom"]
+    assert calls == 1
+
+
 def test_to_multiasset_view_selects_assets_sorts_and_drops_incomplete_rows() -> None:
     frame = _synthetic_ff(12).assign(metadata="not a return").iloc[::-1].reset_index(drop=True)
     view = to_multiasset_view(frame, asset_cols=["asset_a", "asset_b"], horizon=2)
@@ -458,6 +587,21 @@ def test_load_ff_portfolio_view_live() -> None:
     assert len(view.assets) == 10
     assert view.calendar[0].is_month_end and view.calendar[-1].is_month_end
     assert vintage.startswith("tidyfinance:10 Industry Portfolios/")
+
+
+@pytest.mark.network
+def test_load_ff_factors_live_month_end_and_provenance() -> None:
+    frame = load_ff_factors(start_date="2000-01-01", end_date="2000-03-31")
+
+    assert (
+        frame["date"].tolist()
+        == pd.to_datetime(["2000-01-31", "2000-02-29", "2000-03-31"]).tolist()
+    )
+    assert frame.columns.tolist() == ["date", "mkt_excess", "smb", "hml", "risk_free"]
+    assert np.isfinite(frame.loc[:, ["mkt_excess", "smb", "hml", "risk_free"]]).all().all()
+    provenance = frame_provenance(frame)
+    assert provenance["recipe"] == "availability-month-end-complete-v1"
+    assert "content_sha256" not in provenance
 
 
 @pytest.mark.network

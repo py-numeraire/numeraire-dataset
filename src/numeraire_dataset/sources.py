@@ -1,12 +1,12 @@
 """Loaders for standard public (non-vintage) sources.
 
 tidyfinance (MIT) is the primary backend: Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP.
-The one explicit fallback is the U.S. daily momentum factor: tidyfinance currently exposes no
-observations for that release, so :func:`load_ff_momentum` downloads the official Ken French CSV
-zip directly and records a content digest.
+Narrow direct-source adapters cover files whose exact author bytes matter for a reproduction:
+the U.S. daily momentum factor and the paired Pastor--Stambaugh liquidity releases. They download
+only into memory and record content digests.
 These loaders return **tidy frames** (the package convention — see
 :mod:`numeraire_dataset.builders` for the vintage-aware FRED-MD builder that tidyfinance does not
-cover). Portfolio frames attach inspectable source provenance; their view helper returns its
+cover). Strict source frames attach inspectable provenance; view helpers return their
 ``data_vintage`` explicitly. :func:`to_timeseries_view` and :func:`to_multiasset_view` optionally
 turn frames into numeraire point-in-time views; they import ``numeraire`` lazily, so the frame
 loaders stay numeraire-independent.
@@ -25,18 +25,23 @@ import numpy as np
 import pandas as pd
 import tidyfinance as tf
 
-from numeraire_dataset import _ken_french
+from numeraire_dataset import _ken_french, _pastor_stambaugh
 
 if TYPE_CHECKING:
     from numeraire.core.data import TimeSeriesView
 
 _TF_VERSION = version("tidyfinance")
 KEN_FRENCH_DAILY_MOMENTUM_URL = _ken_french.KEN_FRENCH_DAILY_MOMENTUM_URL
+PASTOR_STAMBAUGH_LIQUIDITY_URL = _pastor_stambaugh.PASTOR_STAMBAUGH_LIQUIDITY_URL
+PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL = (
+    _pastor_stambaugh.PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL
+)
 
 _PROVENANCE_ATTR = "numeraire_dataset:provenance"
 
 FFPortfolioSet = Literal["industry_10", "size_bm_25", "momentum"]
 FFPortfolioFrequency = Literal["monthly", "daily"]
+FFFactorFrequency = Literal["monthly", "daily"]
 
 _FF_PORTFOLIO_DATASETS: dict[tuple[str, str], str] = {
     ("industry_10", "monthly"): "10 Industry Portfolios",
@@ -50,6 +55,15 @@ _FF_FRAME_RECIPES = {
     "monthly": "availability-month-end-preserve-missing-v1",
     "daily": "source-date-preserve-missing-v1",
 }
+_FF_FACTOR_RECIPES = {
+    "monthly": "availability-month-end-complete-v1",
+    "daily": "source-date-complete-v1",
+}
+_FF_FACTOR_DATASETS = {
+    "monthly": "Fama/French 3 Factors",
+    "daily": "Fama/French 3 Factors [Daily]",
+}
+_FF_FACTOR_COLUMNS = ("mkt_excess", "smb", "hml", "risk_free")
 _FF_VIEW_RECIPES = {
     "monthly": "availability-month-end-complete-case-v1",
     "daily": "source-date-complete-case-v1",
@@ -97,30 +111,130 @@ def _stamp_tidyfinance_portfolio(
     frame: pd.DataFrame, *, dataset: str, freq: FFPortfolioFrequency
 ) -> pd.DataFrame:
     recipe = _FF_FRAME_RECIPES[freq]
+    return _stamp_tidyfinance_frame(frame, dataset=dataset, recipe=recipe)
+
+
+def _stamp_tidyfinance_frame(
+    frame: pd.DataFrame,
+    *,
+    dataset: str,
+    recipe: str,
+    extra_provenance: dict[str, str] | None = None,
+) -> pd.DataFrame:
     vintage = data_vintage(f"{dataset}/{recipe}")
+    provenance = {
+        "backend": "tidyfinance",
+        "dataset": dataset,
+        "tidyfinance_version": _TF_VERSION,
+        "recipe": recipe,
+        "data_vintage": vintage,
+    }
+    if extra_provenance is not None:
+        provenance.update(extra_provenance)
     return _stamp_provenance(
         frame,
-        {
-            "backend": "tidyfinance",
-            "dataset": dataset,
-            "tidyfinance_version": _TF_VERSION,
-            "recipe": recipe,
-            "data_vintage": vintage,
-        },
+        provenance,
     )
 
 
+def _date_bound(value: str, *, name: str) -> pd.Timestamp:
+    try:
+        bound = pd.Timestamp(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} is not a valid date") from exc
+    if pd.isna(bound):
+        raise ValueError(f"{name} is not a valid date")
+    if bound.tz is not None:
+        raise ValueError(f"{name} must be timezone-naive")
+    return bound.normalize()
+
+
+def _ff_factor_query_bounds(
+    *, start_date: str, end_date: str, freq: FFFactorFrequency
+) -> tuple[pd.Timestamp, pd.Timestamp, str, str]:
+    start = _date_bound(start_date, name="start_date")
+    end = _date_bound(end_date, name="end_date")
+    if start > end:
+        raise ValueError("start_date must not be after end_date")
+    query_start = start
+    query_end = end
+    if freq == "monthly":
+        # The backend filters month-start source labels. Broaden to the boundary months, then apply
+        # the public bounds to canonical month-end availability timestamps after normalization.
+        query_start = start.to_period("M").start_time.normalize()
+        query_end = end.to_period("M").end_time.normalize()
+    return start, end, query_start.date().isoformat(), query_end.date().isoformat()
+
+
+def _select_ff_factors(
+    frame: pd.DataFrame,
+    *,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    query_start: str,
+    query_end: str,
+    dataset: str,
+) -> tuple[pd.DataFrame, dict[str, str]]:
+    selected = frame.loc[frame["date"].between(start, end)].reset_index(drop=True)
+    if selected.empty:
+        raise ValueError(f"no {dataset!r} observations in the requested date range")
+    provenance = {
+        "requested_start_date": start.date().isoformat(),
+        "requested_end_date": end.date().isoformat(),
+        "backend_query_start_date": query_start,
+        "backend_query_end_date": query_end,
+        "selected_start_date": pd.Timestamp(selected["date"].iloc[0]).date().isoformat(),
+        "selected_end_date": pd.Timestamp(selected["date"].iloc[-1]).date().isoformat(),
+        "selected_rows": str(len(selected)),
+    }
+    return selected, provenance
+
+
 def load_ff_factors(
-    *, freq: str = "monthly", start_date: str = "1926-07-01", end_date: str = "2023-12-31"
+    *,
+    freq: FFFactorFrequency = "monthly",
+    start_date: str = "1926-07-01",
+    end_date: str = "2023-12-31",
 ) -> pd.DataFrame:
     """Fama-French 3-factor tidy frame (``date, mkt_excess, smb, hml, risk_free``), in decimals.
 
     ``mkt_excess`` is the excess market return, ``risk_free`` the 1-month T-bill — the canonical
-    academic market/risk-free pair.
+    academic market/risk-free pair. Monthly source period labels are moved from month-start to
+    month-end, when the returns are realized. ``start_date`` and ``end_date`` are then applied
+    inclusively to those canonical timestamps (not to the backend's month-start labels). The strict
+    schema rejects missing or non-finite factor values and attaches inspectable requested/backend/
+    selected bounds plus tidyfinance version/recipe provenance; it does not pretend to have a
+    raw-byte digest that the backend does not expose.
     """
-    dataset = f"factors_ff_3_{freq}"
-    return tf.download_data(  # pyright: ignore[reportAttributeAccessIssue]  # no stubs
-        domain="factors_ff", dataset=dataset, start_date=start_date, end_date=end_date
+    if freq not in _FF_FACTOR_RECIPES:
+        frequencies = ", ".join(sorted(_FF_FACTOR_RECIPES))
+        raise ValueError(f"unknown freq {freq!r}; choose one of: {frequencies}")
+    start, end, query_start, query_end = _ff_factor_query_bounds(
+        start_date=start_date,
+        end_date=end_date,
+        freq=freq,
+    )
+    dataset = _FF_FACTOR_DATASETS[freq]
+    downloaded = tf.download_data(  # pyright: ignore[reportAttributeAccessIssue]  # no stubs
+        domain="Fama-French",
+        dataset=dataset,
+        start_date=query_start,
+        end_date=query_end,
+    )
+    frame = _prepare_ff_factors(downloaded, dataset=dataset, freq=freq)
+    selected, selection_provenance = _select_ff_factors(
+        frame,
+        start=start,
+        end=end,
+        query_start=query_start,
+        query_end=query_end,
+        dataset=dataset,
+    )
+    return _stamp_tidyfinance_frame(
+        selected,
+        dataset=dataset,
+        recipe=_FF_FACTOR_RECIPES[freq],
+        extra_provenance=selection_provenance,
     )
 
 
@@ -183,6 +297,23 @@ def _prepare_ff_portfolios(
     out = pd.DataFrame(values, columns=frame.columns)
     out.insert(0, "date", date_index.to_numpy())
     return out.sort_values("date").reset_index(drop=True)
+
+
+def _prepare_ff_factors(
+    downloaded: object, *, dataset: str, freq: FFFactorFrequency
+) -> pd.DataFrame:
+    frame = _prepare_ff_portfolios(downloaded, dataset=dataset, freq=freq)
+    value_columns = [column for column in frame.columns if column != "date"]
+    if len(value_columns) != len(_FF_FACTOR_COLUMNS) or set(value_columns) != set(
+        _FF_FACTOR_COLUMNS
+    ):
+        raise ValueError(
+            f"tidyfinance dataset {dataset!r} must contain exactly {_FF_FACTOR_COLUMNS!r}"
+        )
+    canonical = frame.loc[:, ["date", *_FF_FACTOR_COLUMNS]].copy()
+    if canonical.loc[:, list(_FF_FACTOR_COLUMNS)].isna().any().any():
+        raise ValueError(f"tidyfinance dataset {dataset!r} has missing factor values")
+    return canonical
 
 
 def _canonicalize_momentum(frame: pd.DataFrame, *, dataset: str) -> pd.DataFrame:
@@ -265,6 +396,70 @@ def load_ff_portfolios(
     )
     frame = _prepare_ff_portfolios(downloaded, dataset=dataset, freq=freq)
     return _stamp_tidyfinance_portfolio(frame, dataset=dataset, freq=freq)
+
+
+def load_pastor_stambaugh_liquidity(
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    url: str = PASTOR_STAMBAUGH_LIQUIDITY_URL,
+    timeout: float = 30.0,
+) -> pd.DataFrame:
+    """Official Pastor--Stambaugh aggregate-liquidity snapshot, with explicit units.
+
+    The returned monthly frame is timestamped at month-end and contains ``agg_liq`` and
+    ``innov_liq`` exactly in the author's published numeric scale, ``liquidity_innovation`` as
+    ``innov_liq / 100`` for the paper's equations 14--18 and numeraire-zoo, and ``traded_liq`` as a
+    decimal 10-minus-1 portfolio return. Only the author's documented pre-1968 ``-99`` values in
+    ``traded_liq`` become missing; every other sentinel, malformed row, duplicate, or calendar gap
+    is rejected. ``start_date`` and ``end_date`` are inclusive against those month-end timestamps.
+
+    The author revises the full historical file, so this is a latest/revised snapshot, not a
+    point-in-time vintage suitable for historical forecasting. Provenance records the pinned Booth
+    URL, an allowlist of HTTP metadata, retrieval time, exact response SHA-256, parser/unit recipe,
+    and requested/selected slice. The content hash, rather than ``Last-Modified``, identifies the
+    data vintage. No response bytes are persisted. ``url`` may point to a newer year-stamped file
+    only inside the same official Booth author-data directory; mirrors are never substituted.
+    """
+    frame, provenance = _pastor_stambaugh.load_liquidity(
+        start_date=start_date,
+        end_date=end_date,
+        url=url,
+        timeout=timeout,
+    )
+    return _stamp_provenance(frame, provenance)
+
+
+def load_pastor_stambaugh_historical_beta_portfolios(
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    url: str = PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL,
+    timeout: float = 30.0,
+) -> pd.DataFrame:
+    """Official historical-liquidity-beta decile returns and traded 10-minus-1 factor.
+
+    Columns ``decile_1`` through ``decile_10`` are value-weighted monthly **total returns** in
+    decimal units; subtract the same-month Fama--French ``risk_free`` rate before passing them as
+    equation-14 test-asset excess returns. ``traded_liq`` is the author's supplied decimal 10-1
+    return (RF cancels) and is retained rather than recomputed. The source has no date field, so the
+    strict parser constructs month-end timestamps from its declared range, requires exactly one row
+    per declared month, and validates ``10-1 = decile_10 - decile_1`` within eighth-decimal
+    rounding. Inclusive slicing is applied only after the complete source envelope has passed
+    validation.
+
+    These are the author's historical-beta portfolios, beginning in 1968. They are not the
+    predicted-beta portfolios used for the paper's Table 6 and must not be presented as a Table 6
+    reproduction. The revision-prone latest snapshot carries the same URL/HTTP/SHA/recipe/slice
+    provenance contract as :func:`load_pastor_stambaugh_liquidity`; no raw bytes are persisted.
+    """
+    frame, provenance = _pastor_stambaugh.load_historical_beta_portfolios(
+        start_date=start_date,
+        end_date=end_date,
+        url=url,
+        timeout=timeout,
+    )
+    return _stamp_provenance(frame, provenance)
 
 
 def load_goyal_welch(

@@ -16,6 +16,8 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    load_ff_momentum
    load_ff_portfolios
    load_ff_portfolio_view
+   load_pastor_stambaugh_liquidity
+   load_pastor_stambaugh_historical_beta_portfolios
    load_goyal_welch
    load_gw_view
    to_multiasset_view
@@ -24,6 +26,8 @@ the complete raw/clean/lock step lifecycle for locally pulled WRDS panels.
    frame_data_vintage
    frame_provenance
    KEN_FRENCH_DAILY_MOMENTUM_URL
+   PASTOR_STAMBAUGH_LIQUIDITY_URL
+   PASTOR_STAMBAUGH_HISTORICAL_BETA_PORTFOLIOS_URL
 ```
 
 ## Builders — FRED-MD

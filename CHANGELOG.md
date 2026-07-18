@@ -10,6 +10,15 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Added
 
+- Strict, memory-only loaders for the paired official Pastor--Stambaugh aggregate-liquidity and
+  historical-beta-decile files. They validate the author envelope, date range, monthly continuity,
+  sentinels, decimal-return units, and supplied 10-minus-1 arithmetic; attach the Booth URL,
+  allowlisted HTTP metadata, retrieval timestamp, raw-byte SHA-256, parser/unit recipe, and audited
+  slice; and mark the revision-prone releases as latest-snapshot/non-PIT. The aggregate frame keeps
+  raw `innov_liq` and adds the explicit `liquidity_innovation = innov_liq / 100` reproduction
+  contract. Documentation distinguishes the downloaded historical-beta portfolios from the
+  predicted-beta portfolios required for paper Table 6 and requires RF subtraction before treating
+  decile total returns as test-asset excess returns. No downloaded bytes are persisted or packaged.
 - Public Ken French multi-asset loaders for the 10 Industry and 25 Size--Book-to-Market panels and
   the momentum (Mom/WML) factor, all monthly or daily. `load_ff_momentum` names the factor surface
   explicitly; the existing `portfolio_set="momentum"` path delegates to it. Monthly Mom remains on
@@ -25,6 +34,11 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Changed
 
+- `load_ff_factors` now validates the exact FF3/RF schema, rejects missing/non-finite values, moves
+  monthly source labels to realized-return month-end, widens the backend query to boundary months
+  before reapplying exact inclusive bounds to those canonical timestamps, and attaches requested/
+  backend/selected bounds plus honest tidyfinance version/recipe provenance (without inventing a
+  raw-byte digest).
 - **Breaking pre-1.0 provenance migration:** `recipe_hash(..., input_hashes=...)` now requires a
   `{role: hash}` mapping instead of the legacy bare hash list, and `DataLock.add_clean(..., inputs=)`
   likewise requires `{role: artifact_label}`. `Built` now carries canonical recipe metadata and

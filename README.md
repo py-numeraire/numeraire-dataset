@@ -24,9 +24,9 @@ pip install "numeraire-dataset[wrds]"       # + live CRSP/Compustat pulls (your 
 - **`sources`** — [**tidyfinance**](https://github.com/tidy-finance/py-tidyfinance) (MIT) is the
   primary backend for standard sources (Fama-French, Goyal-Welch, FRED, JKP, q-factors, OSAP).
   Thin loaders return tidy frames (+ an optional point-in-time view helper) with `data_vintage`
-  provenance. One explicit clean-room fallback downloads the official Ken French daily Mom CSV,
-  which tidyfinance currently exposes without observations; its provenance includes a content
-  SHA-256 rather than pretending to be a tidyfinance vintage.
+  provenance. Narrow direct-source adapters download the official Ken French daily Mom CSV and
+  the paired Pastor--Stambaugh author files when exact source bytes matter; their provenance
+  includes content SHA-256 rather than pretending to be a tidyfinance vintage.
 - **`builders`** — self-built ETL for what tidyfinance does *not* cover: **vintage-aware FRED-MD**
   (reference period × vintage × series, tcodes applied at build time) and, with your own
   credentials, WRDS panels. (The FRED-MD vintage/tcode design is a candidate to upstream into
@@ -70,11 +70,15 @@ from numeraire_dataset import (
     load_ff_momentum,
     load_ff_portfolio_view,
     load_gw_view,
+    load_pastor_stambaugh_historical_beta_portfolios,
+    load_pastor_stambaugh_liquidity,
 )
 
-ff = load_ff_factors()                       # date, mkt_excess, smb, hml, risk_free  (decimals)
+ff = load_ff_factors()                       # decimal FF3/RF, monthly dates at month-end
 assets, assets_vintage = load_ff_portfolio_view(portfolio_set="industry_10")
 daily_mom = load_ff_momentum(freq="daily")  # official trading-day dates; percent -> decimal
+liquidity = load_pastor_stambaugh_liquidity()
+liq_deciles = load_pastor_stambaugh_historical_beta_portfolios()
 # `assets` is a returns-only 10-industry TimeSeriesView; FF25 Size/B-M and Mom/WML are supported
 # at monthly and daily frequencies.
 view, vintage = load_gw_view(start_date="1926-07-01", end_date="2020-12-31")
@@ -90,7 +94,8 @@ table = fredmd.build_table(paths, transform=True)   # tidy [reference, vintage, 
 ### Frame loaders vs. `*_view` helpers
 
 The split is intentional, not an oversight. **Frame loaders** (`load_ff_factors`,
-`load_ff_momentum`, `load_ff_portfolios`, `load_goyal_welch`) return plain tidy `pandas` frames and
+`load_ff_momentum`, `load_ff_portfolios`, `load_goyal_welch`, and the Pastor--Stambaugh loaders)
+return plain tidy `pandas` frames and
 carry **no `numeraire` dependency**, so they are usable on their own. The **`*_view` helpers**
 (`load_ff_portfolio_view`, `load_gw_view`, `zones.view`) add the
 optional bridge into a `numeraire` view plus a `data_vintage` stamp, and only import `numeraire`
@@ -104,6 +109,18 @@ zip directly into memory, validates its header/footer and values, and never writ
 Use `frame_provenance(frame)` or `frame_data_vintage(frame)` to retrieve the official URL, source
 as-of timestamp, parse recipe, and SHA-256 digest. Source returns remain subject to the Data
 Library's copyright and terms; this package distributes only loader code.
+
+The two Pastor--Stambaugh loaders likewise fetch only into memory from the year-stamped
+[official author files](https://faculty.chicagobooth.edu/lubos-pastor/data). They validate the
+author envelope, monthly continuity, units, missing sentinels, and the historical-beta deciles'
+declared date range. `innov_liq` retains the downloaded scale, while `liquidity_innovation` exposes
+the explicit `innov_liq / 100` contract used by the paper-reproduction integration; `traded_liq`
+and all decile columns are decimal returns. Decile returns are total returns, so subtract the
+same-month `risk_free` column from `load_ff_factors()` before using them as test-asset excess
+returns. The author revises the full histories: provenance marks each pull as a latest/revised,
+non-PIT snapshot and pins its URL, HTTP metadata, retrieval time, parser recipe, and raw-byte SHA.
+The downloaded historical-beta deciles are not the predicted-beta portfolios used in paper Table 6.
+No mirror fallback or raw-file redistribution is performed.
 
 ## Citation
 

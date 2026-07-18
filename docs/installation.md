@@ -15,8 +15,9 @@ pip install "numeraire-dataset[numeraire]"   # + the point-in-time view helpers 
 pip install "numeraire-dataset[wrds]"        # + live CRSP / Compustat pulls (your own WRDS account)
 ```
 
-The plain frame loaders (`load_ff_factors`, `load_goyal_welch`) carry **no numeraire dependency** and
-are usable on their own. The `[numeraire]` extra adds the `*_view` helpers that return a numeraire
+The plain frame loaders (including `load_ff_factors`, `load_goyal_welch`, and the
+Pastor--Stambaugh loaders) carry **no numeraire dependency** and are usable on their own. The
+`[numeraire]` extra adds the `*_view` helpers that return a numeraire
 {class}`~numeraire.core.data.TimeSeriesView`. The framework can also pull this package in for you:
 
 ```bash

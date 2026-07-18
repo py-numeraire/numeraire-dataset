@@ -18,12 +18,16 @@ from numeraire_dataset import (
     load_ff_momentum,
     load_ff_portfolios,
     load_goyal_welch,
+    load_pastor_stambaugh_historical_beta_portfolios,
+    load_pastor_stambaugh_liquidity,
 )
 
-ff = load_ff_factors()          # date, mkt_excess, smb, hml, risk_free  (decimals)
+ff = load_ff_factors()          # decimal FF3/RF; monthly observations available at month-end
 industry = load_ff_portfolios(portfolio_set="industry_10")  # date + ten decimal returns
 daily_mom = load_ff_momentum(freq="daily")                  # date + canonical decimal `mom`
 gw = load_goyal_welch()         # the Goyal–Welch predictor set
+liquidity = load_pastor_stambaugh_liquidity()
+liq_deciles = load_pastor_stambaugh_historical_beta_portfolios()
 ```
 
 `load_ff_portfolios` also supports `portfolio_set="size_bm_25"` and `"momentum"` (the Ken French
@@ -31,6 +35,11 @@ Mom/WML factor) at monthly and daily frequencies. Because Mom is a factor, `load
 clearer primary name; the portfolio-shaped compatibility path delegates to it. Monthly observations
 are timestamped at month-end, when the return is realized, rather than at the source's month-start
 period label.
+
+`load_ff_factors` uses the same month-end convention. Its inclusive `start_date` / `end_date`
+bounds are applied after that normalization; provenance records both the widened month-start
+backend query and the exact selected month-end range, so a mid-month boundary cannot silently drop
+the first month or return a timestamp beyond the requested end.
 
 Daily Mom is one documented exception to the tidyfinance backend: tidyfinance currently returns no
 observations for that release, so the loader downloads the official Ken French CSV zip directly
@@ -42,10 +51,45 @@ non-secret source-vintage prefix of the value returned by
 `load_ff_portfolio_view(portfolio_set="momentum", freq="daily")`; the latter appends its
 complete-case view recipe.
 
+### Pastor--Stambaugh liquidity releases
+
+The paired loaders use the year-stamped files on the
+[official author data page](https://faculty.chicagobooth.edu/lubos-pastor/data), download the
+response once into memory, and write no cache or fixture. Both frames use month-end timestamps.
+The method reference is [Pastor and Stambaugh (2003)](https://doi.org/10.1086/374184).
+Their provenance includes the requested and resolved Booth URL, an allowlist of HTTP metadata,
+retrieval time, exact response SHA-256, parser/unit recipe, and the requested and selected date
+slice. `data_vintage` depends on the content hash and recipe, not on a mutable `Last-Modified`
+timestamp. A newer year-stamped URL can be supplied explicitly, but it must remain in the same
+official Booth author-data directory; the Wharton mirror is never used as a silent fallback.
+
+The aggregate frame has five columns:
+
+- `agg_liq` and `innov_liq` preserve the author's downloaded numeric scale;
+- `liquidity_innovation = innov_liq / 100` is the explicit feature contract used by the
+  Pastor--Stambaugh equations 14--18 reproduction and `numeraire-zoo`;
+- `traded_liq` is the decimal return on the author's historical-beta 10-minus-1 portfolio. Its
+  documented `-99` observations before 1968 become missing; no other missing sentinel is accepted.
+
+The portfolio frame contains decimal **total returns** in `decile_1` through `decile_10`, plus the
+author-supplied decimal `traded_liq`. It has no source date column; the parser constructs one row per
+month from the author header, validates the row count, and checks the supplied spread against
+`decile_10 - decile_1` without replacing it. Equation 14 needs excess test-asset returns, so join
+`risk_free` from `load_ff_factors()` and subtract it from each decile. The long-short spread itself
+is unchanged by that subtraction.
+
+These releases are full-history, latest/revised snapshots rather than historical point-in-time
+vintages; a month label must not be interpreted as evidence that the revised value was knowable at
+that time. The downloadable portfolios are sorted on **historical** liquidity betas beginning in
+1968. The paper's Table 6 instead uses **predicted**-beta portfolios beginning in 1966, so the
+download cannot support a Table 6 exact-reproduction claim. It can support a current-vintage run of
+the historical-beta design and comparisons with the paper's Table 8, with vintage drift disclosed.
+
 ### Frame loaders vs. view helpers
 
 The split is intentional. **Frame loaders** (`load_ff_factors`, `load_ff_momentum`,
-`load_ff_portfolios`, `load_goyal_welch`) return plain tidy frames and carry **no numeraire
+`load_ff_portfolios`, `load_goyal_welch`, and the Pastor--Stambaugh loaders) return plain tidy frames
+and carry **no numeraire
 dependency**, so they are usable on their own. The **view helpers** (`load_ff_portfolio_view`,
 `load_gw_view`, `to_multiasset_view`, `to_timeseries_view`) add the optional bridge into a numeraire
 {class}`~numeraire.core.data.TimeSeriesView` plus a `data_vintage` stamp, importing numeraire lazily
