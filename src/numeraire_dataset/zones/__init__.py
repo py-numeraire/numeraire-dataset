@@ -11,10 +11,12 @@ from __future__ import annotations
 
 # Importing clean registers its builder steps in the open registry.
 from numeraire_dataset.zones import clean as _clean  # noqa: F401
-from numeraire_dataset.zones import wrds
+from numeraire_dataset.zones import wrds, wrds_equity
 from numeraire_dataset.zones.lock import DataLock, data_vintage_of
 from numeraire_dataset.zones.raw import RawMeta, raw_dir, read_meta, write_meta
 from numeraire_dataset.zones.steps import (
+    CONTENT_DIGEST_VERSION,
+    RECIPE_HASH_VERSION,
     Built,
     Step,
     available_steps,
@@ -27,6 +29,8 @@ from numeraire_dataset.zones.steps import (
 )
 
 __all__ = [
+    "CONTENT_DIGEST_VERSION",
+    "RECIPE_HASH_VERSION",
     "Built",
     "DataLock",
     "RawMeta",
@@ -42,5 +46,6 @@ __all__ = [
     "run_step",
     "step",
     "wrds",
+    "wrds_equity",
     "write_meta",
 ]

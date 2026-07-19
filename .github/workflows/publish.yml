@@ -1,7 +1,7 @@
 # Publish to PyPI via Trusted Publishing (OIDC, no stored secrets/tokens).
 #
-# Inert until a PyPI Trusted Publisher is configured for py-numeraire/numeraire-dataset AND a
-# GitHub Release is cut — an ordinary push never publishes. Publishing is decoupled from mainline:
+# The configured PyPI Trusted Publisher acts only after a GitHub Release is cut — an ordinary push
+# never publishes. Publishing is decoupled from mainline:
 #
 #   push to main          -> CI only (ci.yml); NOT published
 #   push a tag (e.g. v*)  -> nothing; a bare tag does not publish
@@ -12,7 +12,7 @@
 # v0.1.0rc1) publishes a PyPI pre-release, which pip installs only with --pre.
 #
 # Release procedure:
-#   1. Move CHANGELOG.md [Unreleased] entries under a new [X.Y.Z] heading (first release: 0.1.0).
+#   1. Move CHANGELOG.md [Unreleased] entries under a new [X.Y.Z] heading.
 #   2. gh release create vX.Y.Z --generate-notes   (or --notes from CHANGELOG)
 #   3. This workflow builds + publishes; verify `pip install numeraire-dataset==X.Y.Z`.
 #
@@ -36,7 +36,26 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with: { python-version: "3.12" }
       - name: Build
-        run: uv build
+        run: |
+          # Match required CI: these canaries make an accidentally removed Hatch exclusion bite
+          # before upload, even though a clean release checkout has no Sphinx/cache/raw output.
+          mkdir -p docs/_build docs/generated .cache raw/source/vintage
+          touch docs/_build/archive-exclude-canary docs/generated/archive-exclude-canary
+          touch .cache/archive-exclude-canary raw/source/vintage/_meta.json
+          touch raw/source/vintage/data.parquet
+          touch archive-exclude-canary.xlsx
+          touch DM_data_2014_02.tar.gz d_m_pt_tot.txt m_m_pt_tot.txt
+          touch src/numeraire_dataset/DM_data_2014_02.tar.gz
+          touch src/numeraire_dataset/d_m_pt_tot.txt src/numeraire_dataset/m_m_pt_tot.txt
+          touch He_Kelly_Manela_Factors.zip He_Kelly_Manela_Factors_And_Test_Assets.csv
+          touch He_Kelly_Manela_XS_Tests.jl src/numeraire_dataset/He_Kelly_Manela_Factors.zip
+          touch src/numeraire_dataset/He_Kelly_Manela_Factors_And_Test_Assets.csv
+          touch src/numeraire_dataset/He_Kelly_Manela_XS_Tests.jl
+          touch readme.txt src/numeraire_dataset/readme.txt
+          touch q5_factors_monthly_2024.csv benportf_me_ia_roe_monthly_2024.csv
+          uv build
       - name: Check distributions
-        run: uvx twine check dist/*   # ephemeral twine; the publish job needs no dev toolchain
+        run: |
+          uvx twine check dist/*   # ephemeral twine; the publish job needs no dev toolchain
+          uv run --no-project python scripts/audit_dist.py dist/*
       - uses: pypa/gh-action-pypi-publish@release/v1
