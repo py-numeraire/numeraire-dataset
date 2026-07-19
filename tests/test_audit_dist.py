@@ -69,6 +69,8 @@ def test_audit_rejects_every_documented_daniel_moskowitz_member() -> None:
         "He_Kelly_Manela_Factors_monthly.csv",
         "He_Kelly_Manela_Factors_quarterly.csv",
         "He_Kelly_Manela_XS_Tests.jl",
+        "readme.txt",
+        "nested/README.TXT",
     ],
 )
 def test_audit_rejects_hkm_archive_data_and_code_carriers(name: str) -> None:

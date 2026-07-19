@@ -81,6 +81,7 @@ exclude = [
   "**/He_Kelly_Manela_Factors*.csv",
   "**/*.jl",
   "**/m_m_pt_*.txt",
+  "**/readme.txt",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -102,6 +103,7 @@ exclude = [
   "**/He_Kelly_Manela_Factors*.csv",
   "**/*.jl",
   "**/m_m_pt_*.txt",
+  "**/readme.txt",
   "**/q5_factors_monthly_2024.csv",
   "**/benportf_me_ia_roe_monthly_2024.csv",
 ]

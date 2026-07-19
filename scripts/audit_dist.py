@@ -32,6 +32,7 @@ _NONREDISTRIBUTABLE_BASENAMES = frozenset(
         "m_m_pt_nyse_tot.txt",
         "m_m_pt_res.txt",
         "m_m_pt_tot.txt",
+        "readme.txt",
         "q5_factors_monthly_2024.csv",
         "benportf_me_ia_roe_monthly_2024.csv",
     }

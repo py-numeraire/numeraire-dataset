@@ -56,6 +56,7 @@ jobs:
           touch He_Kelly_Manela_XS_Tests.jl src/numeraire_dataset/He_Kelly_Manela_Factors.zip
           touch src/numeraire_dataset/He_Kelly_Manela_Factors_And_Test_Assets.csv
           touch src/numeraire_dataset/He_Kelly_Manela_XS_Tests.jl
+          touch readme.txt src/numeraire_dataset/readme.txt
           touch q5_factors_monthly_2024.csv benportf_me_ia_roe_monthly_2024.csv
           uv build
           uv run --no-project python scripts/audit_dist.py dist/*
