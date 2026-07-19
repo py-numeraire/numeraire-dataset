@@ -136,6 +136,37 @@ def test_to_timeseries_view_explicit_features() -> None:
     )
 
 
+def _numeraire_supports_return_type() -> bool:
+    """True when the installed numeraire view constructor accepts ``return_type`` (>= 0.3)."""
+    import inspect
+
+    from numeraire.core.data import TimeSeriesView
+
+    return "return_type" in inspect.signature(TimeSeriesView).parameters
+
+
+def test_to_timeseries_view_forwards_return_type() -> None:
+    if not _numeraire_supports_return_type():
+        pytest.skip("installed numeraire has no return_type parameter (< 0.3)")
+    view = to_timeseries_view(_synthetic_gw(40), ret_col="rp_div", return_type="log")
+    assert view.assets == ["mkt"]  # constructor accepted the declaration without error
+
+
+def test_to_timeseries_view_return_type_requires_new_numeraire() -> None:
+    if _numeraire_supports_return_type():
+        pytest.skip("installed numeraire supports return_type; nothing to gate")
+    with pytest.raises(ValueError, match="requires numeraire"):
+        to_timeseries_view(_synthetic_gw(40), ret_col="rp_div", return_type="log")
+
+
+def test_to_multiasset_view_forwards_return_type() -> None:
+    if not _numeraire_supports_return_type():
+        pytest.skip("installed numeraire has no return_type parameter (< 0.3)")
+    frame = _synthetic_ff()
+    view = to_multiasset_view(frame, asset_cols=["asset_a", "asset_b"], return_type="log")
+    assert view.assets == ["asset_a", "asset_b"]
+
+
 def test_load_gw_view_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     # Patch the tidyfinance fetch: the loader must build a view + a version-stamped vintage.
     monkeypatch.setattr(sources.tf, "download_data", lambda **_: _synthetic_gw(80))

@@ -36,6 +36,7 @@ from numeraire_dataset import (
     _ken_french,
     _pastor_stambaugh,
 )
+from numeraire_dataset._compat import return_type_kwargs
 
 if TYPE_CHECKING:
     from numeraire.core.data import TimeSeriesView
@@ -691,12 +692,18 @@ def to_timeseries_view(
     date_col: str = "date",
     asset: str = "mkt",
     horizon: int = 1,
+    return_type: str = "simple",
 ) -> TimeSeriesView:
     """A tidy ``(date, ret, features…)`` frame → single-asset numeraire ``TimeSeriesView``.
 
     ``feature_cols=None`` uses every column except ``date_col`` and ``ret_col``. Rows with any NaN
     in the selected columns are dropped and the index is sorted. Requires the ``numeraire`` extra
     (imported lazily so the frame loaders above do not depend on numeraire).
+
+    ``return_type`` declares the algebra of ``ret_col`` to numeraire (``"simple"`` by default, or
+    ``"log"`` when the frame carries a ``source_log_return``-style column). It is forwarded only
+    when it differs from ``"simple"`` and requires ``numeraire >= 0.3``; on an older numeraire a
+    non-simple value raises rather than silently mixing log and simple algebra.
     """
     from numeraire.core.data import TimeSeriesView  # lazy: keep frame loaders numeraire-free
 
@@ -707,7 +714,9 @@ def to_timeseries_view(
     idx = pd.DatetimeIndex(pd.to_datetime(clean.index), name="date")
     returns = pd.DataFrame({asset: clean[ret_col].to_numpy()}, index=idx)
     features = pd.DataFrame(clean[feats].to_numpy(), index=idx, columns=feats)
-    return TimeSeriesView(returns, features, horizon=horizon)
+    return TimeSeriesView(
+        returns, features, horizon=horizon, **return_type_kwargs(TimeSeriesView, return_type)
+    )
 
 
 def to_multiasset_view(
@@ -716,6 +725,7 @@ def to_multiasset_view(
     asset_cols: list[str] | None = None,
     date_col: str = "date",
     horizon: int = 1,
+    return_type: str = "simple",
 ) -> TimeSeriesView:
     """A tidy wide ``(date, asset returns...)`` frame -> returns-only ``TimeSeriesView``.
 
@@ -723,6 +733,10 @@ def to_multiasset_view(
     selected asset are dropped (the dense multi-asset view has a common calendar); infinite values,
     invalid dates, duplicate dates, and an empty complete-case sample are rejected. Requires the
     optional ``numeraire`` extra, imported lazily.
+
+    ``return_type`` declares the algebra of the asset returns to numeraire (``"simple"`` by default,
+    or ``"log"``). It is forwarded only when non-simple and requires ``numeraire >= 0.3``; on an
+    older numeraire a non-simple value raises rather than silently mixing return algebra.
     """
     from numeraire.core.data import TimeSeriesView  # lazy: keep frame loaders numeraire-free
 
@@ -757,7 +771,9 @@ def to_multiasset_view(
     returns = pd.DataFrame(values, index=index, columns=assets).dropna().sort_index()
     if returns.empty:
         raise ValueError("no complete multi-asset observations remain")
-    return TimeSeriesView(returns, horizon=horizon)
+    return TimeSeriesView(
+        returns, horizon=horizon, **return_type_kwargs(TimeSeriesView, return_type)
+    )
 
 
 def load_gw_view(

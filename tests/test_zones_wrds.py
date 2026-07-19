@@ -489,7 +489,7 @@ def test_load_clean_builds_tables_and_records_lock(tmp_path: Path) -> None:
         stamp = lock.data_vintage(clean)
         assert stamp.startswith(f"{clean}@") and len(stamp.split("@")[1]) == 12
     assert lock.artifacts["crsp_monthly_clean"]["step_version"] == 3
-    assert lock.artifacts["compustat_annual_clean"]["step_version"] == 4
+    assert lock.artifacts["compustat_annual_clean"]["step_version"] == 5
     assert lock.artifacts["compustat_annual_formation_clean"]["step_version"] == 1
     assert lock.artifacts["crsp_monthly_clean"]["recipe_hash_version"] == RECIPE_HASH_VERSION
     crsp_inputs = lock.artifacts["crsp_monthly_clean"]["inputs"]

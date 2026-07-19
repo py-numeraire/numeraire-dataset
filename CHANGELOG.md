@@ -84,6 +84,15 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
   and makes records ending in calendar year *t* eligible at the June *t+1* formation date. It
   deterministically resolves multiple fiscal ends within a firm/calendar year and rejects
   conflicting duplicate selected records.
+- The numeraire view factories (`to_timeseries_view`, `to_multiasset_view`, and
+  `to_cross_section_view`) now accept a `return_type` passthrough (`"simple"` by default, or
+  `"log"`) that declares the algebra of the return column to numeraire. Because `clean.py` emits
+  `source_log_return`-style columns, passing one as the return without this declaration would
+  silently mix log and simple algebra downstream. The parameter is feature-detected: `"simple"` is
+  never forwarded (so the factories still work against numeraire 0.2.x), and any non-simple value
+  requires the numeraire >= 0.3 constructor — otherwise a clear "requires numeraire >= 0.3" error
+  is raised rather than the declaration being dropped. The `[numeraire]` extra pin is intentionally
+  left at `>=0.2,<0.3`; it is staged to move once numeraire 0.3.0 ships.
 
 ### Changed
 
@@ -101,6 +110,23 @@ Versions are tag-driven (`hatch-vcs`); see the dated release entries below for p
 
 ### Fixed
 
+- Annual Compustat investment growth (`compustat_annual_clean`) now requires the prior observation
+  to be the immediately preceding fiscal year (a `datadate` exactly twelve months earlier) before
+  it reports a year-over-year asset growth. Previously the growth was computed between row-adjacent
+  records, so a firm history that skipped a year (or changed its fiscal-year-end mid-history) had
+  its multi-period jump mislabeled as a single year of growth. Such non-consecutive gaps now yield
+  missing `inv`; the docstring no longer overstates that row-adjacency is year-adjacency. The
+  clean-step version is bumped so prior cached recipes are not mistaken for the corrected output.
+- `clear_data_home` is now contained: it resolves its target (rejecting a symlinked data home) and
+  deletes only a real directory whose top-level entries are all expected numeraire cache members
+  (`raw`, `clean`, `fredmd`, `data.lock.json`). A non-existent path is a no-op; a filesystem root,
+  the user's home directory, a plain file, or any directory holding unrelated entries is refused
+  instead of being recursively removed. This mirrors the traversal hardening already applied to the
+  raw-zone cache paths, so a mistyped or misconfigured `$NUMERAIRE_DATA` cannot destroy an
+  arbitrary caller-supplied location.
+- Corrected the `to_cross_section_view` docstring: numeraire views now expose a `provenance`
+  mapping, so the note that "the view itself holds no provenance state" was stale. The engine-level
+  `data_vintage` stamp remains the way this bridge pins a result to its build.
 - Raw-cache readers now reject final parquet or metadata sidecars that are symlinks or non-regular
   files. Cache-presence checks treat them as invalid, and incomplete-cache recovery leaves such
   paths for manual inspection instead of following or unlinking a redirected artifact.

@@ -46,3 +46,26 @@ def test_to_cross_section_view_custom_columns() -> None:
     view = to_cross_section_view(clean, chars=["size"], asset_col="id", ret="excess", horizon=1)
     assert view.char_names == ["size"]
     assert view.universe("2020-02-29") == ["10001", "10002"]
+
+
+def _numeraire_supports_return_type() -> bool:
+    """True when the installed numeraire CrossSectionView accepts ``return_type`` (>= 0.3)."""
+    import inspect
+
+    from numeraire.core.data import CrossSectionView
+
+    return "return_type" in inspect.signature(CrossSectionView).parameters
+
+
+def test_to_cross_section_view_forwards_return_type() -> None:
+    if not _numeraire_supports_return_type():
+        pytest.skip("installed numeraire has no return_type parameter (< 0.3)")
+    view = to_cross_section_view(_synthetic_clean(), chars=["size", "value"], return_type="log")
+    assert view.char_names == ["size", "value"]  # constructor accepted the declaration
+
+
+def test_to_cross_section_view_return_type_requires_new_numeraire() -> None:
+    if _numeraire_supports_return_type():
+        pytest.skip("installed numeraire supports return_type; nothing to gate")
+    with pytest.raises(ValueError, match="requires numeraire"):
+        to_cross_section_view(_synthetic_clean(), chars=["size"], return_type="log")

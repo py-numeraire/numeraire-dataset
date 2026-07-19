@@ -57,7 +57,7 @@ def test_clean_builders_are_registered() -> None:
     } <= set(names)
     assert get_step("crsp_monthly_clean").inputs == ("msf", "msenames", "msedelist")
     assert get_step("crsp_monthly_clean").version == 3
-    assert get_step("compustat_annual_clean").version == 4
+    assert get_step("compustat_annual_clean").version == 5
     assert get_step("compustat_annual_formation_clean").version == 1
     assert get_step("compustat_quarterly_clean").inputs == ("fundq",)
 
@@ -688,6 +688,42 @@ def test_compustat_annual_clean_inv_gap_survives_book_equity_filter() -> None:
     out = compustat_annual_clean(funda).set_index("datadate")
     assert pd.Timestamp("2001-12-31") not in out.index  # missing BE row is filtered from output
     assert np.isnan(out.loc[pd.Timestamp("2002-12-31"), "inv"])  # but still breaks the history
+
+
+def test_compustat_annual_clean_inv_requires_consecutive_fiscal_years() -> None:
+    # A skips 2001 entirely (no row at all), so 2002 is row-adjacent to 2000 but two fiscal years
+    # away. Row-adjacency is not year-adjacency: the two-year jump must not be reported as a single
+    # year of asset growth, so 2002's ``inv`` is missing while the truly consecutive 2003 is filled.
+    funda = pd.DataFrame(
+        {
+            "gvkey": ["A", "A", "A"],
+            "datadate": pd.to_datetime(["2000-12-31", "2002-12-31", "2003-12-31"]),
+            "seq": [100.0, 100.0, 100.0],
+            "revt": [20.0, 20.0, 20.0],
+            "at": [100.0, 200.0, 220.0],
+        }
+    )
+    out = compustat_annual_clean(funda).set_index("datadate")
+    assert np.isnan(out.loc[pd.Timestamp("2000-12-31"), "inv"])  # first observation
+    assert np.isnan(out.loc[pd.Timestamp("2002-12-31"), "inv"])  # +2 years: not a one-year change
+    assert out.loc[pd.Timestamp("2003-12-31"), "inv"] == pytest.approx(0.10)  # consecutive year
+
+
+def test_compustat_annual_clean_inv_skips_fiscal_year_end_change() -> None:
+    # A mid-history fiscal-year-end change makes consecutive rows six months apart, not twelve. That
+    # is not a comparable year-over-year window, so the growth across it is left missing.
+    funda = pd.DataFrame(
+        {
+            "gvkey": ["A", "A", "A"],
+            "datadate": pd.to_datetime(["2000-12-31", "2001-06-30", "2002-06-30"]),
+            "seq": [100.0, 100.0, 100.0],
+            "revt": [20.0, 20.0, 20.0],
+            "at": [100.0, 110.0, 121.0],
+        }
+    )
+    out = compustat_annual_clean(funda).set_index("datadate")
+    assert np.isnan(out.loc[pd.Timestamp("2001-06-30"), "inv"])  # only 6 months after the prior row
+    assert out.loc[pd.Timestamp("2002-06-30"), "inv"] == pytest.approx(0.10)  # back to 12 months
 
 
 def test_compustat_annual_clean_rejects_duplicate_firm_dates() -> None:

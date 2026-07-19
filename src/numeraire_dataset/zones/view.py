@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from numeraire_dataset._compat import return_type_kwargs
+
 if TYPE_CHECKING:
     from numeraire.core.data import CrossSectionView
 
@@ -23,12 +25,18 @@ def to_cross_section_view(
     asset_col: str = "permno",
     ret: str = "ret",
     horizon: int = 1,
+    return_type: str = "simple",
 ) -> CrossSectionView:
     """Build a numeraire :class:`CrossSectionView` from a tidy clean panel (lazy numeraire import).
 
     Pass the ``DataLock.data_vintage(name)`` string to the engine (``backtest_weights(...,
-    data_vintage=...)``) so a downstream result carries the provenance stamp — the view itself holds
-    no provenance state.
+    data_vintage=...)``) so a downstream result carries that provenance stamp. The view also exposes
+    a ``provenance`` mapping of its own, but this bridge adds no persisted state to it.
+
+    ``return_type`` declares the algebra of the ``ret`` column to numeraire (``"simple"`` by
+    default, or ``"log"`` when the panel carries a ``source_log_return``-style column). It is
+    forwarded only when non-simple and requires ``numeraire >= 0.3``; on an older numeraire a
+    non-simple value raises rather than silently mixing log and simple return algebra.
     """
     from numeraire.core.data import CrossSectionView
 
@@ -39,4 +47,5 @@ def to_cross_section_view(
         "ret": ret,
         "horizon": horizon,
     }
+    kwargs.update(return_type_kwargs(CrossSectionView, return_type))
     return CrossSectionView(clean, **kwargs)

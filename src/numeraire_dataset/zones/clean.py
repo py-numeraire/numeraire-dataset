@@ -527,7 +527,7 @@ def monthly_stock_excess_clean(stock: pd.DataFrame, risk_free: pd.DataFrame) -> 
     )
 
 
-@step(name="compustat_annual_clean", version=4, inputs=["funda"], output="compustat_annual_clean")
+@step(name="compustat_annual_clean", version=5, inputs=["funda"], output="compustat_annual_clean")
 def compustat_annual_clean(
     funda: pd.DataFrame,
     *,
@@ -539,9 +539,13 @@ def compustat_annual_clean(
     ``be`` = stockholders' equity (``seq``, else ``ceq+pstk``, else ``at-lt``) + deferred taxes
     (``txditc``) - preferred stock (``pstkrv``, else ``pstkl``, else ``pstk``); rows with
     ``be <= min_book_equity`` are dropped. ``op`` = (``revt`` - ``cogs`` - ``xsga`` - ``xint``)/be.
-    ``inv`` = year-over-year growth in total assets (``at``), by ``gvkey``. Growth is missing when
-    either the current or immediately preceding row contains a missing asset value; the builder
-    never carries an older asset value across that missing-value row.
+    ``inv`` = year-over-year growth in total assets (``at``), by ``gvkey``. Growth is measured only
+    between an observation and the *immediately preceding fiscal year* — a ``datadate`` exactly
+    twelve months earlier. It is missing for a firm's first observation, across a skipped year or a
+    mid-history fiscal-year-end change (where the prior row is not twelve months back), and when
+    either the current or the immediately preceding row contains a missing asset value. The builder
+    never carries an older asset value across such a gap or a missing-value row; row-adjacency alone
+    (which pandas' ``pct_change`` would use) is not treated as year-adjacency.
 
     **Heuristic point-in-time availability.** Annual fundamentals are *not* public at the
     fiscal-period end (``datadate``); the 10-K is filed months later. Joining a return panel at
@@ -568,7 +572,17 @@ def compustat_annual_clean(
     # Calculate on the complete firm history before any book-equity filter. A row with missing
     # equity may disappear from the final table, but its missing asset observation must still break
     # both adjacent growth rates rather than connecting the next year to an older value.
-    df["inv"] = df.groupby("gvkey")["at"].pct_change(fill_method=None)
+    #
+    # ``pct_change`` measures growth between *row-adjacent* observations, which is a genuine
+    # year-over-year change only when the prior row is the immediately preceding fiscal year. A
+    # history that skips a year (e.g. a 2000 record followed directly by 2002) would otherwise
+    # report the two-year jump as a single year of growth. Require the prior observation to sit
+    # exactly twelve months earlier; growth across any other gap (a skipped year or a mid-history
+    # fiscal-year-end change) is left missing rather than mislabeled.
+    raw_growth = df.groupby("gvkey")["at"].pct_change(fill_method=None)
+    month_index = df["datadate"].dt.year * 12 + df["datadate"].dt.month
+    prior_gap = month_index - month_index.groupby(df["gvkey"]).shift(1)
+    df["inv"] = raw_growth.where(prior_gap.eq(12))
 
     def _c(col: str) -> pd.Series:
         return df[col] if col in df else pd.Series(np.nan, index=df.index)
